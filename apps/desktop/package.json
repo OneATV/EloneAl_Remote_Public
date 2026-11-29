@@ -1,0 +1,27 @@
+{
+  "name": "eloneal-remote-desktop",
+  "version": "0.1.0-alpha.9",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev",
+    "dev:web": "vite",
+    "build:web": "vue-tsc --noEmit && vite build",
+    "build": "tauri build --no-bundle",
+    "test:media": "node --experimental-strip-types --test tests/frame-guard.test.ts",
+    "test:ui": "node --experimental-strip-types --test tests/device-id.test.ts tests/authorization-sample.test.ts",
+    "test:product-ui": "node --experimental-strip-types --test tests/product-reconnect.test.ts tests/screen-tiles.test.ts",
+    "test:stage7-ui": "node --experimental-strip-types --test tests/stage7-candidate-ui.test.ts"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.0.0",
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
+    "@vitejs/plugin-vue": "^5.2.0",
+    "typescript": "^5.6.0",
+    "vite": "^5.4.0",
+    "vue-tsc": "^2.2.0"
+  }
+}

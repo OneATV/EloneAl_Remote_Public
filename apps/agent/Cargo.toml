@@ -1,0 +1,47 @@
+[package]
+name = "eloneal-agent"
+version.workspace = true
+edition.workspace = true
+
+[features]
+default = []
+# Product delta-desktop lossless WebP capture, independent of Stage 7 diagnostics.
+product-media = ["dep:webp", "dep:windows-capture"]
+# Adds a session-scoped E2E ciphertext WebSocket transport (not Stage 7).
+product-session = ["product-media", "dep:argon2"]
+stage7-native-candidate = [
+    "dep:time",
+    "dep:jpeg-encoder",
+    "dep:x509-parser",
+    "windows-sys/Win32_Networking_WinSock",
+    "windows-sys/Win32_System_RemoteDesktop",
+    "windows-sys/Win32_System_SystemInformation",
+    "windows-sys/Win32_System_WindowsProgramming",
+    "windows-sys/Win32_System_LibraryLoader",
+    "windows-sys/Win32_System_Power",
+    "windows-sys/Win32_Graphics_Gdi",
+    "windows-sys/Win32_UI_WindowsAndMessaging",
+]
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+base64 = "0.22.1"
+ring = "0.17.14"
+zeroize = "1.9"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi"] }
+ctrlc = "3.5"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls-native-certs = "0.8"
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
+
+jpeg-encoder = { version = "0.6", default-features = false, features = ["std"], optional = true }
+webp = { version = "=0.3.1", default-features = false, optional = true }
+windows-capture = { version = "=2.0.1", default-features = false, optional = true }
+time = { version = "=0.3.55", default-features = false, optional = true }
+argon2 = { version = "=0.5.3", default-features = false, features = ["std","alloc","password-hash"], optional = true }
+x509-parser = { version = "=0.18.1", default-features = false, optional = true }

@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = ["crates/er-core", "crates/er-protocol", "crates/er-crypto", "apps/agent"]
+
+[workspace.package]
+version = "0.1.0-alpha.9"
+edition = "2021"

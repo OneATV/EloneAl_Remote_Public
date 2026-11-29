@@ -1,0 +1,72 @@
+syntax = "proto3";
+package eloneal.remote.v1;
+
+// DRAFT: signaling contract only; not safe for production use.
+option go_package = "elonealremote/server/gen/eloneal/remote/v1;remotev1";
+
+message SignalEnvelope {
+  uint32 protocol_major = 1;
+  uint32 protocol_minor = 2;
+  bytes message_id = 3;      // random 128-bit ID
+  bytes session_id = 4;      // random 128-bit ID, if applicable
+  oneof payload {
+    AgentHello agent_hello = 10;
+    JoinRequest join_request = 11;
+    SessionOffer session_offer = 12;
+    SessionDecision session_decision = 13;
+    HandshakeFrame handshake_frame = 14;
+    TransportCandidate transport_candidate = 15;
+    RelayTicket relay_ticket = 16;
+    SessionStatus session_status = 17;
+  }
+}
+
+message AgentHello {
+  bytes device_identity_public_key = 1;
+  string device_id = 2;
+  repeated string capabilities = 3;
+  // Enrollment/signature validation belongs to authenticated outer protocol.
+}
+
+message JoinRequest {
+  string target_device_id = 1;
+  repeated string requested_capabilities = 2;
+  enum Mode { MODE_UNSPECIFIED = 0; QUICK = 1; MANAGED = 2; }
+  Mode mode = 3;
+  // Passwords and managed access tokens MUST NOT be placed here.
+}
+
+message SessionOffer {
+  bytes operator_identity_public_key = 1;
+  repeated string requested_capabilities = 2;
+}
+
+message SessionDecision {
+  enum Decision { DECISION_UNSPECIFIED = 0; APPROVED = 1; DENIED = 2; }
+  Decision decision = 1;
+  repeated string approved_capabilities = 2;
+  string reason_code = 3;
+}
+
+message HandshakeFrame {
+  bytes opaque_handshake = 1; // never log; reviewed PAKE/E2E handshake only
+}
+
+message TransportCandidate {
+  string candidate_id = 1;
+  string transport = 2;
+  string address = 3;  // address privacy to be reviewed
+  uint32 port = 4;
+  bytes peer_auth_binding = 5;
+}
+
+message RelayTicket {
+  bytes opaque_ticket = 1; // signed, short lived, per-session
+  uint64 expires_unix_ms = 2;
+}
+
+message SessionStatus {
+  enum State { STATE_UNSPECIFIED = 0; PENDING = 1; NEGOTIATING = 2; ACTIVE = 3; CLOSING = 4; CLOSED = 5; }
+  State state = 1;
+  string reason_code = 2;
+}

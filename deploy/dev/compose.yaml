@@ -1,0 +1,28 @@
+# Development-only MySQL. Not a production EloneAl Remote deployment.
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ELONEAL_MYSQL_ROOT_PASSWORD:?Set a strong root password in .env}
+      MYSQL_DATABASE: eloneal_remote
+      MYSQL_USER: eloneal_dev
+      MYSQL_PASSWORD: ${ELONEAL_MYSQL_APP_PASSWORD:?Set a strong app password in .env}
+      TZ: UTC
+    command:
+      - --default-time-zone=+00:00
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+volumes:
+  mysql_data:

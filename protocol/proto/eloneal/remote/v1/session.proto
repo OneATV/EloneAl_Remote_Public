@@ -1,0 +1,45 @@
+syntax = "proto3";
+package eloneal.remote.v1;
+option go_package = "elonealremote/server/gen/eloneal/remote/v1;remotev1";
+
+// Logical inner types only. ERDP/1 wire envelope is specified in docs.
+message SessionControl {
+  enum Command { COMMAND_UNSPECIFIED = 0; KEEPALIVE = 1; CLOSE = 2; SUSPEND = 3; RESUME = 4; }
+  Command command = 1;
+  string reason_code = 2;
+}
+
+message InputEvent {
+  oneof event {
+    KeyEvent key = 1;
+    PointerEvent pointer = 2;
+  }
+}
+
+message KeyEvent {
+  uint32 physical_keycode = 1;
+  bool down = 2;
+  uint32 modifiers = 3;
+}
+
+message PointerEvent {
+  enum Action { ACTION_UNSPECIFIED = 0; MOVE = 1; BUTTON = 2; WHEEL = 3; }
+  Action action = 1;
+  sint32 x = 2;
+  sint32 y = 3;
+  uint32 button = 4;
+  bool button_down = 5;
+  sint32 wheel_delta_x = 6;
+  sint32 wheel_delta_y = 7;
+}
+
+message VideoChunk {
+  uint64 frame_id = 1;
+  uint64 capture_monotonic_us = 2;
+  string codec = 3;
+  uint32 width = 4;
+  uint32 height = 5;
+  uint32 chunk_index = 6;
+  uint32 chunk_count = 7;
+  bytes encoded_bytes = 8;
+}

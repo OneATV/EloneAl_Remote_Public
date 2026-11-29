@@ -1,0 +1,4 @@
+[package]
+name = "er-protocol"
+version.workspace = true
+edition.workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "er-crypto"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+ring = "=0.17.14"
+
+[dev-dependencies]
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "zeroize"] }
+x509-parser = { version = "=0.18.1", default-features = false, features = ["verify"] }

@@ -1,0 +1,29 @@
+[package]
+name = "eloneal-desktop"
+version = "0.1.0-alpha.9"
+edition = "2021"
+build = "build.rs"
+
+# Keep desktop dependencies separate from the root Rust workspace.
+[workspace]
+resolver = "2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+default = []
+# Persistent product signaling. Independent of Stage 7 diagnostic exchange.
+product-runtime = ["eloneal-agent/product-session"]
+# Source-only opt-in. Does not create a live caller or enable remote access.
+stage7-native-candidate = ["eloneal-agent/stage7-native-candidate"]
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde_json = "1"
+eloneal-agent = { path = "../../agent" }
+url = "2"
+rfd = "0.15"
+zeroize = "1.9"
+
+

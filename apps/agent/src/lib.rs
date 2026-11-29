@@ -1,0 +1,89 @@
+//! Shared Windows diagnostic agent entry points for the Tauri desktop.
+//! Native product screen updates are private to authenticated E2E sessions.
+pub mod hello;
+#[cfg(windows)]
+pub mod consent_control;
+#[cfg(windows)]
+pub mod identity;
+#[cfg(windows)]
+pub mod link;
+#[cfg(windows)]
+pub use link::{ProductScreenTile,ProductInputEvent,ProductFileWork};
+#[cfg(all(windows,feature="product-session"))]
+pub use link::ProductPasswordAttempt;
+#[cfg(windows)]
+pub mod registration;
+
+// Native Windows DXGI desktop tile capture and lossless WebP encoder.
+// Kept native-private: only a granted, cancellable session owner may drive it.
+#[cfg(all(windows, feature="product-media"))]
+mod product_media;
+#[cfg(all(windows,feature="product-media"))]
+mod product_monitors;
+#[cfg(all(windows, feature="product-session"))]
+mod product_input;
+#[cfg(all(windows, feature="product-session"))]
+mod product_clipboard;
+#[cfg(all(windows,feature="product-session"))]
+mod product_files;
+#[cfg(all(windows,feature="product-session"))]
+pub mod product_password;
+
+#[cfg(windows)]
+pub fn run_gui_consent(
+    server: &str,
+    actions: std::sync::mpsc::Receiver<(String, std::time::Instant)>,
+    events: std::sync::mpsc::Sender<serde_json::Value>,
+    expected_id: String,
+    trusted: Option<&identity::tls_desktop::TrustedMaterial>,
+    control: &consent_control::ConsentControl,
+    frames: Option<std::sync::mpsc::SyncSender<ProductScreenTile>>,
+    input_events: Option<std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<ProductInputEvent>>>>,
+    file_events: Option<std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<ProductFileWork>>>>,
+    #[cfg(feature="product-session")]
+    password_attempts: Option<std::sync::mpsc::Receiver<ProductPasswordAttempt>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    link::run_consent_ui(server, actions, events, &expected_id, trusted, control, frames, input_events, file_events,
+        #[cfg(feature="product-session")]
+        password_attempts)
+}
+
+// Native diagnostic integration for the owner's development network.
+#[cfg(all(windows, feature = "stage7-native-candidate"))]
+mod stage7_native_owner;
+
+// Explicitly read-only pilot package status for the desktop. Does not
+// create or enroll an identity, start bootstrap, or grant a session.
+#[cfg(all(windows,feature="stage7-native-candidate"))]
+pub fn stage7_package_status()->serde_json::Value{
+    let mut status=stage7_native_owner::inspect();
+    status["network_admitted"]=serde_json::Value::Bool(true);
+    status
+}
+
+// Diagnostic composition API. The existing native profile, registration,
+// TLS, Authority and consent checks remain mandatory.
+// All ownership is native, with no externally supplied trust parameters.
+#[cfg(all(windows,feature="stage7-native-candidate"))]
+pub struct Stage7DesktopRun(stage7_native_owner::DesktopRun);
+
+#[cfg(all(windows,feature="stage7-native-candidate"))]
+impl Stage7DesktopRun{
+    pub fn start()->Result<Self,&'static str>{
+        stage7_native_owner::DesktopRun::start().map(Self).map_err(|_|"stage7_start_denied")
+    }
+    pub fn request(&self,id:&str)->Result<(),&'static str>{
+        self.0.request(id).map_err(|_|"stage7_request_denied")
+    }
+    pub fn stop(&self){self.0.stop();}
+    pub fn finished(&self)->bool{self.0.finished()}
+    pub fn status(&self)->Result<&'static str,&'static str>{
+        self.0.status().map_err(|_|"stage7_status_unavailable")
+    }
+    pub fn screen_after(&self,after:u64)->Result<serde_json::Value,&'static str>{
+        self.0.screen_after(after).map_err(|_|"stage7_frame_unavailable")
+    }
+    pub fn collect(self)->Result<serde_json::Value,&'static str>{
+        self.0.collect().map_err(|_|"stage7_result_unavailable")
+    }
+}

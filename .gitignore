@@ -1,0 +1,24 @@
+# Rust
+/target/
+**/*.rs.bk
+# Go
+/server/bin/
+*.test
+# Node
+**/node_modules/
+**/dist/
+# Local configuration/secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+.DS_Store
+.idea/
+.vscode/
+
+/apps/desktop/src-tauri/gen/
+/apps/desktop/src-tauri/target/

@@ -1,0 +1,4 @@
+[package]
+name = "er-core"
+version.workspace = true
+edition.workspace = true

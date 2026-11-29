@@ -1,0 +1,76 @@
+:root {font-family:Inter,"Segoe UI",system-ui,sans-serif;font-synthesis:none;color:#e9ebf4;background:#0d1019}
+*{box-sizing:border-box}body{margin:0;min-width:0}button,input{font:inherit}
+button{border:0;border-radius:10px;padding:10px 15px;font-weight:700;cursor:pointer;white-space:nowrap}
+button:disabled{cursor:not-allowed;opacity:.46}
+button:focus-visible,summary:focus-visible{outline:2px solid #9b84ff;outline-offset:3px}
+.primary{background:#8b6ff5;color:#fff}.primary:not(:disabled):hover{background:#a08afa}
+.secondary{background:#30374c;color:#edf0ff}.secondary:not(:disabled):hover{background:#3b4560}
+.danger{background:#ad4f61;color:#fff}.danger:not(:disabled):hover{background:#c76475}
+.danger-outline{border:1px solid #935663;background:#3b2430;color:#ffccce}.danger-outline:hover{background:#53303e}
+input{width:100%;min-width:0;background:#0d111e;border:1px solid #343a4f;color:#f5f4fa;border-radius:10px;padding:11px 13px;outline:none}
+input:focus{border-color:#947bff;box-shadow:0 0 0 2px #947bff22}input:disabled{opacity:.55}
+.shell{max-width:840px;min-height:100vh;margin:0 auto;display:flex;flex-direction:column}
+.header{display:flex;align-items:center;justify-content:space-between;padding:15px 24px;border-bottom:1px solid #262c3c;gap:15px}
+.brand,.header-tools{display:flex;align-items:center;gap:11px}.brand-text{min-width:0}
+.brand strong{font-size:16px;letter-spacing:.1px}.brand small{display:block;font-size:11px;color:#909ab2;margin-top:3px}
+.logo{height:36px;width:36px;border-radius:10px;display:grid;place-items:center;flex-shrink:0;font-size:13px;font-weight:800;color:#fff;background:linear-gradient(135deg,#7958f6,#b65cfa)}
+.connection-pill{display:inline-flex;align-items:center;gap:7px;color:#aeb7cc;border:1px solid #31394c;border-radius:20px;padding:7px 10px;font-size:11px;white-space:nowrap}
+.connection-pill.online{color:#91ddc2;border-color:#2e6558}.connection-pill.connecting{color:#f4cb82;border-color:#655332}
+.settings-toggle{background:transparent;border:1px solid #343a4f;color:#c6cce0;padding:9px 12px;font-size:12px}
+.settings-toggle:hover{background:#24283a}
+.dot{height:7px;width:7px;background:#747a90;border-radius:50%;flex-shrink:0}.dot.active{background:#4fce9f}.dot.waiting{background:#f8c76c}
+.content{padding:18px 24px 8px;flex:1}
+.section-kicker{font-size:10px;color:#b4a5ff;font-weight:800;letter-spacing:1.35px}
+.server-strip,.card,.request-card,.session-card,.settings-panel{background:#171b29;border:1px solid #2b3040;border-radius:14px}
+.server-strip{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 18px}
+.server-ident{display:flex;min-width:0;flex-direction:column;gap:7px;flex:1}
+.server-origin{font-size:13px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.server-status{display:flex;align-items:center;gap:7px;color:#97a2bd;font-size:11px}.connect-button{flex-shrink:0}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.card{padding:18px;min-width:0}
+.card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.card h2,.request-card h2,.session-card h2,.settings-panel h2{font-size:17px;font-weight:700;margin:9px 0 12px;letter-spacing:-.3px}
+.ready-mark{font-size:10px;color:#80cdb1;white-space:nowrap}
+.device-id{font-size:clamp(21px,4vw,29px);letter-spacing:1.6px;font-weight:760;color:#efeaff;margin:10px 0 12px;user-select:text}
+.device-id.placeholder{font-size:19px;letter-spacing:0}
+.muted{font-size:11px;line-height:1.5;color:#a8b2c9;margin:8px 0}
+.identity-details{border-top:1px solid #30364a;margin-top:14px;padding-top:11px;font-size:11px;color:#a7b2cd}
+.identity-details summary{cursor:pointer}.fingerprint-label{color:#a6b0ca;font-size:10px;margin:10px 0 5px}
+.fingerprint{display:block;font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:10px;line-height:1.5;color:#e2d8ff;overflow-wrap:anywhere;word-break:break-all;user-select:text;padding:8px;border-radius:8px;border:1px solid #37334f;background:#111421}
+.field-label{display:block;font-size:11px;color:#aeb5c9;margin:15px 0 7px}.wide{width:100%;margin-top:9px}
+.connect-card .muted{margin:12px 0 0}
+.request-card,.session-card{padding:16px 18px;margin-top:12px;border-color:#6658a9}
+.request-content,.session-content{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.request-content h2,.session-content h2{margin-bottom:4px}.actions{display:flex;gap:8px;flex-shrink:0}
+.media-gate{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px dashed #3d4359;background:#121623;border-radius:10px;margin-top:12px;color:#9ea9c2;font-size:11px;line-height:1.5}
+.media-gate strong{color:#d7dced}.media-icon{font-size:20px;line-height:1;color:#9785eb}
+.notice{margin-top:12px;padding:11px 13px;border:1px solid #3c375e;border-radius:10px;background:#211d35;color:#e1d7ff;font-size:11px;line-height:1.5}
+.history{margin-top:12px;padding:0 2px;font-size:11px;color:#9ca5bd}.history summary{cursor:pointer;color:#c4cbe0}
+.history-count{color:#808ca9;margin-left:4px}.history-entries{margin-top:9px}
+.history-entries div{margin:5px 0;border-bottom:1px solid #222838;padding-bottom:6px;overflow-wrap:anywhere}
+.settings-panel{padding:17px 18px;margin-bottom:12px;border-color:#524877}.settings-panel label{display:block;font-size:11px;color:#bec5d9;margin-top:12px}
+.settings-row{display:flex;gap:8px;margin-top:7px}.settings-note{color:#cfbfe9;font-size:11px}
+.settings-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding-top:12px;border-top:1px solid #343048;margin-top:14px}
+.settings-actions .muted{flex:1;min-width:200px}
+footer{text-align:center;color:#69748b;font-size:10px;padding:12px 16px}
+@media(max-width:690px){.header{padding:12px 16px}.content{padding:12px 16px 8px}.cards{grid-template-columns:1fr}.request-content,.session-content{flex-direction:column;align-items:stretch}.actions{flex-wrap:wrap}.device-id{font-size:28px}.brand small{display:none}}
+
+/* Keep a two-party accepted-session stop and its status visible at launch.
+   Long logs and technical identity remain collapsible. */
+@media (min-width: 691px) {
+  .shell { max-width: 860px; }
+  .cards { align-items: stretch; }
+  .identity-card, .connect-card { min-height: 218px; }
+}
+@media (max-height: 760px) {
+  .header { padding-top: 11px; padding-bottom: 11px; }
+  .content { padding-top: 12px; }
+  .card { padding: 15px; }
+  .request-card, .session-card { padding: 13px 16px; }
+}
+
+/* 23.094 operator ID entry and clipboard feedback. */
+.device-id-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.device-id-row .device-id{font-variant-numeric:tabular-nums;letter-spacing:.7px;overflow-wrap:anywhere}
+.copy-id{padding:7px 10px;font-size:11px}
+.target-problem{font-size:11px;color:#ffb7ba;line-height:1.4;margin:6px 0 0}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
