@@ -1,122 +1,14 @@
-EloneAl Remote Free Product License
-Version 1.0 — November 30, 2026
+BSD Zero Clause License
 
-Copyright (c) 2026 the respective EloneAl Remote copyright holders.
+Copyright (C) 2026 by EloneAl Remote contributors
 
-1. DEFINITIONS
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted.
 
-"Software" means the original EloneAl Remote source code, executable code,
-and modifications or derivative versions of that code to the extent those
-materials are owned and licensable by the copyright holders who provide
-them under this License. Third-party components are excluded from this
-definition and remain governed by their respective licenses.
-
-"Software Fee" means monetary or other financial consideration charged
-as a condition of obtaining, downloading, copying, installing, running,
-using, modifying, licensing or receiving the Software, whether directly
-or indirectly.
-
-"Services" means genuine professional work or independently provided
-resources, including remote technical assistance, installation,
-configuration, administration, consulting, training, maintenance,
-support, development and modification work, and independently supplied
-server hosting, network traffic or infrastructure.
-
-2. PERMISSION
-
-Subject to this License, each copyright holder grants everyone a
-worldwide, nonexclusive, royalty-free permission, for any lawful
-personal, educational, organizational or commercial purpose, to:
-
-(a) use and run the Software on any number of computers or servers;
-(b) view, study, copy, build and modify its source code;
-(c) create derivative versions; and
-(d) share or distribute original or modified source code and executables.
-
-No registration with the copyright holder, payment to the project,
-per-device fee, per-seat fee, or royalty is required.
-
-3. THE SOFTWARE MUST REMAIN FREE OF CHARGE
-
-You may not charge a Software Fee for the Software itself, including its
-source code, executable builds, installers, copies, updates, rebranded
-versions, or modifications and derivative versions of the Software.
-
-You may not make payment, a paid subscription, or the purchase of a
-separate product or service a prerequisite to receiving a license to
-the Software, obtaining an otherwise distributable copy, or exercising
-the rights granted in Section 2.
-
-Distributing the Software together with other products or Services is
-permitted only when any amount charged is genuinely attributable to
-those other products or Services and not to the Software. A nominal
-"service" or "handling" charge used to disguise a price for the
-Software does not satisfy this requirement.
-
-This restriction applies to your distribution of covered Software; it
-does not restrict rights separately granted by third-party licensors.
-
-4. PAID SERVICES ARE EXPRESSLY PERMITTED
-
-You may charge any amount for Services performed with, for, or around
-the Software. Examples include paid remote computer repair, IT support,
-installation, setup, configuration, hosting, administration, maintenance,
-consulting, training and custom development.
-
-You may charge for your time, expertise, hosting resources and other
-independently supplied Services. Such fees do not become Software Fees
-merely because you use EloneAl Remote while providing those Services.
-
-If you deliver covered Software as part of paid Services, the recipient
-must receive the covered Software at no additional Software Fee, with
-the rights granted under this License.
-
-5. NOTICES AND MODIFIED COPIES
-
-When distributing original or modified copies of the Software, you must
-include this License and preserve copyright and license notices relating
-to the Software. State prominently when you have modified the Software.
-You may not present a modified version as an official release or imply
-endorsement by the original project without permission.
-
-Modified or rebranded copies of the covered Software remain subject to
-Sections 3 and 4. You may not impose conditions that cancel the
-recipient's rights under this License for the covered Software.
-
-You are not required to publish the source code of modifications you
-use privately. If you distribute covered Software, you must provide
-the notices required by this Section and comply with any separate
-obligations applicable to third-party components.
-
-6. THIRD-PARTY SOFTWARE AND OTHER RIGHTS
-
-Third-party libraries, codecs, tools, media and other materials
-distributed alongside or linked with the Software retain their own
-copyright notices and license terms. This License cannot grant rights
-that its licensors do not own, and does not replace third-party
-license conditions.
-
-This License does not grant permission to use the project's names,
-logos or trademarks in a way that suggests endorsement or official
-status. Patent rights, if any, are not expressly granted by this text.
-
-7. TERMINATION
-
-Your permissions under this License terminate if you fail to comply
-with its conditions. They are restored if you stop the violation and
-correct its consequences within 30 days of learning about the violation.
-Permissions of recipients who remain in compliance are not terminated
-by your violation.
-
-8. DISCLAIMER OF WARRANTY AND LIABILITY
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. TO THE EXTENT PERMITTED
-BY APPLICABLE LAW, THE COPYRIGHT HOLDERS AND CONTRIBUTORS ARE NOT
-LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM OR
-RELATED TO THE SOFTWARE OR ITS USE.
-
-This is a custom source-available license. It has not been approved by
-the Open Source Initiative and must not be represented as an OSI-approved
-open-source license.
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
