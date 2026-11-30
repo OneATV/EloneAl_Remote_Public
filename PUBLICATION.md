@@ -20,6 +20,6 @@ EloneAl Remote is developed in a separate private repository. This repository re
 
 The presence of files here is **not** a statement that a clean-room server installation, code signing or automated updates have been validated. The server installation guide marks the configuration steps that still require administrator-specific setup.
 
-No license has yet been chosen for redistribution. Until a license is published, do not assume that public visibility grants permission to redistribute, modify, or deploy the source under an open-source license.
+The project owner selected a custom [EloneAl Remote Free Product License](LICENSE): free use, modification and no-fee redistribution, with paid IT services allowed but sale of the Software prohibited. This makes the source **source-available, not OSI open-source**. License and third-party dependency compatibility require legal/ownership checks before publishing the repository.
 
 Before switching repository visibility to Public, review the complete tree for sensitive data and have the project owner perform a build using the published source. This is a preparation step, not a completed release.
