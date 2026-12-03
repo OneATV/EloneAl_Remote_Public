@@ -1,26 +1,26 @@
 # Security Policy — EloneAl Remote
 
-**Дата: 2026-12-03. Версия: 0.1.0-alpha.9 (Windows MVP).**
+**Date: December 3, 2026. Version: 0.1.0-alpha.9 (Windows MVP).**
 
-В отличие от раннего каркаса, проект теперь предоставляет рабочее удалённое управление Windows. Однако это **альфа**, а не независимо аудированный или сертифицированный релиз. Не воспринимайте успешное подключение в тестах как гарантию безопасности любой установки.
+Unlike the early prototype, the project now provides working Windows remote control. However, this is an **alpha**, not an independently audited or certified release. A successful test connection must not be interpreted as a guarantee that every deployment is secure.
 
-## Архитектурные меры
+## Architectural safeguards
 
-Реализуются отдельные идентичности устройств, защищённое хранение локальных ключей Windows DPAPI, TLS, отдельные роли Relay и Authority, проверка разрешения сеанса, ручное согласие или постоянный пароль в разрешённых редакциях. Временный Host требует согласия при каждом подключении и не позволяет установить постоянный пароль.
+The project implements separate device identities, Windows DPAPI protection for local key material, TLS, separate Relay and Authority roles, session authorization checks, and either manual consent or a permanent password in editions where that is permitted. Temporary Host requires consent for every connection and does not allow a permanent password.
 
-Подробности: [обзор безопасности](docs/architecture/security-overview.md).
+Details: [security overview](docs/architecture/security-overview.md).
 
-## Открытые вопросы до широкого распространения
+## Outstanding work before broad deployment
 
-- Независимая сверка цепочки E2E TLS и доступа Relay к содержимому всех каналов.
-- Измерение времени прекращения экрана, ввода, буфера и файловых операций при отзыве согласия, истечении разрешения и обрыве связи.
-- Испытания постоянного пароля, ограничений попыток, изоляции сеансов, прав файлового менеджера и режима службы Windows.
-- Подписанные выпускаемые EXE, привязанные к фиксированному коммиту хеши, безопасный механизм обновления и проверка зависимостей.
+- Independent verification of the E2E TLS chain and whether Relay can access the contents of every data channel.
+- Measurement of how quickly screen capture, input, clipboard, and file operations stop after consent is revoked, authorization expires, or connectivity fails.
+- Testing permanent passwords, attempt limits, session isolation, file manager permissions, and Windows Service mode.
+- Signed release EXEs, hashes tied to pinned commits, a secure update mechanism, and dependency checks.
 
-Это **области проверки, а не утверждение о наличии конкретных уязвимостей**. Не передавайте никому приватные ключи, содержимое пользовательских сеансов и рабочие дампы для открытой публикации.
+These are **areas requiring verification, not claims that particular vulnerabilities exist**. Do not share private keys, user-session contents, or production database dumps for public publication.
 
-## Сообщить о проблеме
+## Reporting a vulnerability
 
-Сообщайте о потенциальных уязвимостях владельцу репозитория **непубличным каналом** (например, через private vulnerability reporting GitHub, если оно включено). Не публикуйте в обычных issue ключи, пароли, данные пользователей, эксплуатационные подробности или полные сетевые логи.
+Report potential vulnerabilities to the repository owner via a **non-public channel** (for example, GitHub private vulnerability reporting, if enabled). Do not post private keys, passwords, user data, exploitation details, or complete network logs in ordinary issues.
 
-В этом снимке **нет гарантированного SLA** по исправлениям. Проверяйте происхождение сборок и собственную конфигурацию перед использованием. Исходники и программа предоставляются на условиях [0BSD](LICENSE), без гарантий.
+This snapshot provides **no guaranteed remediation SLA**. Verify the origin of binaries and your own configuration before use. Source and software are provided under [0BSD](LICENSE), without warranties.
