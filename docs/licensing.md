@@ -1,36 +1,36 @@
-# Лицензия EloneAl Remote — 0BSD
+# EloneAl Remote Licensing — 0BSD
 
-**EloneAl Remote распространяется под [Zero-Clause BSD (0BSD)](../LICENSE)** — одной из наиболее разрешительных стандартных лицензий свободного программного обеспечения, одобренной Open Source Initiative.
+**EloneAl Remote is distributed under the [Zero-Clause BSD (0BSD) license](../LICENSE)**, one of the most permissive standard open-source licenses approved by the Open Source Initiative.
 
-Лицензия относится к собственному коду проекта в той мере, в какой правообладатели вправе предоставлять на него эти права.
+The license applies to the project's own code to the extent that its copyright holders are entitled to grant those rights.
 
-## Что разрешено
+## What is permitted?
 
-| Действие | По лицензии 0BSD |
+| Action | Permitted under 0BSD? |
 | --- | --- |
-| Использовать дома, в учебных заведениях и организациях | Да |
-| Применять в коммерческих компаниях | Да |
-| Изучать, копировать, собирать, изменять исходный код | Да |
-| Распространять исходники и готовые сборки | Да |
-| Создавать форки и собственные продукты на основе кода | Да |
-| Продавать приложение, установщик или изменённую версию | Да |
-| Брать деньги за удалённую помощь, настройку и администрирование | Да |
-| Предоставлять платный хостинг или поддержку | Да |
-| Держать изменения закрытыми и не публиковать их | Да |
-| Не указывать оригинальных разработчиков при распространении своей копии | Да, 0BSD не устанавливает такого требования |
+| Use at home, in educational institutions, and in organizations | Yes |
+| Use in commercial companies | Yes |
+| Study, copy, build, and modify the source code | Yes |
+| Redistribute source code and prebuilt binaries | Yes |
+| Create forks and your own products based on the code | Yes |
+| Sell the application, an installer, or a modified version | Yes |
+| Charge for remote assistance, setup, and administration | Yes |
+| Offer paid hosting or support | Yes |
+| Keep modifications private without publishing them | Yes |
+| Redistribute your copy without naming the original developers | Yes; 0BSD does not impose that requirement |
 
-**Обязательной оплаты или подписки в EloneAl Remote нет.** Оригинальный проект может распространять свои сборки бесплатно; лицензия при этом не запрещает другим людям продавать собственные копии или услуги.
+**EloneAl Remote does not require payment or a subscription.** The original project may distribute its builds free of charge; the license does not prohibit others from selling their own copies or services.
 
-### Примеры
+### Examples
 
-- Администратор использует EloneAl Remote для платной поддержки клиентов — **разрешено**.
-- Компания разворачивает собственный сервер для своих сотрудников и филиалов — **разрешено**.
-- Разработчик изменяет программу, выпускает форк под другим названием и продаёт его — **разрешено**.
-- Кто-то включает код EloneAl Remote в коммерческий продукт, не публикуя свои изменения — **разрешено**.
+- An administrator uses EloneAl Remote to provide paid support — **permitted**.
+- A company deploys its own server for employees and branches — **permitted**.
+- A developer modifies the software, releases a fork under another name, and sells it — **permitted**.
+- Someone includes EloneAl Remote code in a commercial product without publishing their changes — **permitted**.
 
-## Что важно понимать
+## Important details
 
-- Основной юридический текст находится в файле [LICENSE](../LICENSE); это пояснение на русском.
-- У сторонних библиотек, изображений, шрифтов и иных зависимостей могут быть **свои** лицензии; 0BSD их не отменяет.
-- Лицензия 0BSD не гарантирует исключительных прав на название или логотип и не является отдельным договором о товарных знаках.
-- Программа предоставляется «как есть», без гарантий.
+- The legally controlling text is [LICENSE](../LICENSE); this document is a plain-language explanation.
+- Third-party libraries, images, fonts, and other dependencies may have **separate licenses**; 0BSD does not override them.
+- 0BSD does not guarantee exclusive rights to a project name or logo and is not a trademark license.
+- The software is provided **"as is," without warranty**.
