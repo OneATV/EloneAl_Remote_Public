@@ -1,6 +1,6 @@
-# Архитектура EloneAl Remote — Windows MVP
+# EloneAl Remote Architecture — Windows MVP
 
-**Состояние:** ноябрь 2026. Документ описывает фактически используемую продуктовую топологию, а не первоначальную схему одиночного диагностического Go-сервера.
+**Status:** November 2026. This document describes the product topology actually in use, rather than the original single-process Go diagnostic server design.
 
 ~~~text
 Windows (operator) ----- TLS / protected session -----+
@@ -15,21 +15,21 @@ Windows (operator) ----- TLS / protected session -----+
 Windows (remote host) -- TLS / protected session ----+
 ~~~
 
-- **Relay** обслуживает соединения устройств, сигнализацию и пересылку данных; он не должен подменять решение Authority о допуске.
-- **Authority** — самостоятельная серверная составляющая для доверия, авторизации, ограничений и проверки допуска.
-- **MySQL 8.4** хранит постоянное состояние, необходимое для работы регистрации и управления; приватные ключи конечных E2E-сеансов и содержимое экрана не должны попадать в SQL или логи.
-- **Windows Desktop** совмещает роли оператора и управляемой машины, использует Rust, Tauri 2 и Vue 3.
+- **Relay** handles device connections, signaling, and data forwarding. It must not substitute for Authority's admission decision.
+- **Authority** is a separate server component responsible for trust, authorization, restrictions, and admission checks.
+- **MySQL 8.4** stores persistent data needed for registration and management. Private E2E session keys and screen contents must not be stored in SQL or logs.
+- **Windows Desktop** combines operator and managed-host roles, using Rust, Tauri 2, and Vue 3.
 
-Оба компьютера инициируют соединения с выбранным self-hosted сервером. Прямое P2P и сторонняя облачная учётная запись не обязательны для действующего Windows MVP. Каждый администратор использует собственные домен, TLS и SQL-учётные данные.
+Both computers initiate connections to the selected self-hosted server. Direct P2P connectivity and a third-party cloud account are not required for the working Windows MVP. Each administrator supplies their own domain, TLS setup, and SQL credentials.
 
-### Подтверждённые функции
+### Verified functionality
 
-Рабочий стол Windows ↔ Windows через интернет; ввод мыши/клавиатуры; обмен файлами и буфером обмена; постоянный ID и авторизация постоянным паролем согласно настройке. Это практический результат владельца проекта; отдельная широкая матрица совместимости не опубликована.
+Windows ↔ Windows remote desktop over the internet; mouse/keyboard input; file and clipboard exchange; permanent ID; and permanent-password authorization where enabled. These are practical results reported by the project owner; a broad independent compatibility matrix has not been published.
 
-### Следующий контур: привилегии Windows
+### Next area: Windows privileges
 
-Планируется самостоятельная Windows-служба с ограниченной привилегированной функциональностью, работающая совместно с пользовательским агентом. Привилегии службы не должны автоматически предоставляться каждому оператору. Административные окна, UAC, защищённый рабочий стол, экран входа и безопасная отправка системных комбинаций будут реализовываться отдельно и не должны обходить защиту Windows.
+A standalone Windows Service with limited privileged capabilities, working alongside the user agent, is part of the design. Service privileges must not automatically be granted to every operator. Administrative windows, UAC, the secure desktop, sign-in screen, and safe delivery of system key combinations require their own protection mechanisms and must not bypass Windows security. Some of these functions have since been exercised in tested installed-service configurations; see the [Windows user guide](../user-guide/windows.md) for the current alpha status.
 
-### История
+### History
 
-Первоначальные ADR и лабораторные документы в docs/security отражают этапы проектирования и не всегда описывают актуальный продукт. Основной ориентир для эксплуатации — руководство установки и рабочая ветка main.
+Early ADRs and laboratory documents under `docs/security` reflect earlier design stages and do not always describe the current product. For deployment, use the installation guide and current `main` branch.
