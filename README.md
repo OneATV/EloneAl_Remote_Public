@@ -33,6 +33,7 @@ Changed screen regions, mouse/keyboard input, text clipboard, file sending, and 
 - [Product roadmap](docs/product-roadmap.md)
 - [Source publication policy](PUBLICATION.md) · [Security policy](SECURITY.md)
 - [0BSD license](LICENSE) · [Licensing explanation](docs/licensing.md)
+- [First public release](https://github.com/OneATV/EloneAl_Remote_Public/releases/tag/v0.1.0-alpha.9-public.1) · [English release notes](docs/releases/v0.1.0-alpha.9-public.1.md)
 
 The documentation uses `https://remote.example.com:43871` as an example address; this is **not a live server**. Operation requires your own correctly configured server and access policy. Do not copy somebody else's private keys, Windows DPAPI identity, or Authority configuration.
 
