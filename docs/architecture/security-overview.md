@@ -1,29 +1,29 @@
-# Архитектура и границы доверия EloneAl Remote
+# EloneAl Remote — Security Architecture and Trust Boundaries
 
-**Windows MVP `0.1.0-alpha.9`, описание по исходникам проекта и инженерной документации, 2026-12-03.** Это не результат независимого криптографического аудита.
+**Windows MVP `0.1.0-alpha.9`, based on the project's source code and engineering documentation, December 3, 2026.** This is not an independent cryptographic audit.
 
-## Компоненты
+## Components
 
-1. **Operator:** локальный пользователь, которому разрешено инициировать запросы и управлять удалённым сеансом.
-2. **Host:** удалённое устройство; обрабатывает запрос на разрешение, захватывает экран и применяет команды ввода в допустимом режиме.
-3. **Relay:** служба доставки и маршрутизации соединений между сторонами, не самостоятельный источник разрешения на управление.
-4. **Authority:** независимая логика доверия, выдачи/продления разрешений и проверки участников.
-5. **MySQL 8.4:** хранение регистрационных и серверных данных.
+1. **Operator:** the local user authorized to initiate requests and control a remote session.
+2. **Host:** the remote device; handles permission requests, captures the screen, and applies input commands where permitted.
+3. **Relay:** transports and routes connections between endpoints; it does not independently grant remote-control permission.
+4. **Authority:** independent trust logic for issuing/renewing permissions and checking participants.
+5. **MySQL 8.4:** stores registration and server-side data.
 
-## Защищённое подключение
+## Protected connections
 
-По архитектуре устройства идентифицируются не только девятизначными ID, но и криптографическими ключами. Локальные ключевые материалы Windows защищаются DPAPI. Соединения к серверным endpoint используют TLS; внутри маршрута через Relay предусмотрен отдельный канал TLS между Operator и Host с проверкой контекста и участников. Механизмы разрешения и согласия реализованы отдельно от пересылки трафика.
+Under the architecture, devices are identified not only by nine-digit IDs but also by cryptographic keys. Windows protects locally stored key material with DPAPI. Connections to server endpoints use TLS; the Relay-mediated path is designed to include a separate TLS channel between Operator and Host with participant and context validation. Authorization and consent are implemented separately from data forwarding.
 
-Наличие протокола и библиотек **не является доказательством** того, что любая конфигурация Relay не может видеть полезную нагрузку. Для такого утверждения требуется сверка сертификатов, точек завершения TLS и всех каналов ввода/экрана/файлов на конкретном выпуске.
+The presence of a protocol and cryptographic libraries **does not by itself prove** that every Relay configuration is unable to inspect payload data. Such a claim requires verification of certificates, TLS termination points, and all input/screen/file channels in a specific release.
 
-## Доступ к сеансу
+## Session access
 
-Host может принимать запрос вручную. В обычных редакциях политика может разрешать вход по постоянному паролю. **Сгенерированный временный Host** не поддерживает постоянный пароль и запрашивает согласие при каждом подключении; его ID истекает через 24 часа после первой регистрации. Это **не время действия отдельного разрешения Authority**.
+The Host may approve requests manually. In regular editions, policy may allow access using a permanent password. A **generated Temporary Host** does not support a permanent password and asks for consent on every connection; its device ID expires 24 hours after initial registration. This is **not the validity period of an individual Authority permission**.
 
-Завершение/отзыв должно прекращать экран, управление, обмен буфером и работу с файлами. Точная верхняя граница задержки прекращения всех операций для `alpha.9` не опубликована как независимый измеренный показатель.
+Termination and revocation should stop screen capture, remote control, clipboard, and file operations. A precise independently measured upper bound for stopping all operations has not been published for `alpha.9`.
 
-## Локальные привилегии и доставка
+## Local privileges and distribution
 
-Установленная Windows-служба и портативный Host имеют разные возможности доступа к защищённому рабочему столу. Генерируемый Host EXE содержит адрес выбранного сервера и уникальный ID пакета, **но не пароли и не приватные ключи**. Профиль внутри EXE не заменяет цифровую подпись: каждая выпускаемая сборка должна иметь собственную проверяемую целостность и происхождение.
+The installed Windows Service and a portable Host have different secure-desktop capabilities. A generated Host EXE contains the selected server address and a unique package ID, **but no passwords or private keys**. An embedded profile is not a substitute for code signing: each distributed build needs independently verifiable integrity and provenance.
 
-Дополнительные вопросы и ограничения — в [SECURITY.md](../../SECURITY.md).
+See [SECURITY.md](../../SECURITY.md) for additional questions and limitations.
