@@ -1,55 +1,55 @@
 # EloneAl Remote Desktop — Windows
 
-Desktop использует Rust, Tauri 2 и Vue 3. На 2026-11-30 реализован работающий Windows ↔ Windows удалённый доступ: экран, мышь/клавиатура, файлы, буфер обмена и постоянный пароль при разрешённой настройке.
+Desktop uses Rust, Tauri 2, and Vue 3. As of November 30, 2026, working Windows ↔ Windows remote access includes screen display, mouse/keyboard input, files, clipboard, and a permanent password when permitted by the configuration.
 
-**Текущий сборочный процесс:** [docs/build/windows.md](../../docs/build/windows.md). Команда в каталоге apps/desktop:
+**Current build process:** [Windows build guide](../../docs/build/windows.md). From `apps/desktop`:
 
 ~~~powershell
 npm.cmd ci
 npm.cmd run build -- --features product-runtime
 ~~~
 
-Результат: src-tauri/target/release/eloneal-desktop.exe. Сборка идёт без установочного пакета (скрипт использует --no-bundle).
+Output: `src-tauri/target/release/eloneal-desktop.exe`. No installer is bundled (the build script uses `--no-bundle`).
 
-Для пользователя: [Windows руководство](../../docs/user-guide/windows.md). Для сервера: [Ubuntu руководство](../../docs/installation/server-ubuntu.md).
+For users, see the [Windows user guide](../../docs/user-guide/windows.md). For servers, see the [Ubuntu installation guide](../../docs/installation/server-ubuntu.md).
 
-**Ограничения:** управление повышенными окнами Windows, UAC, экран входа, Windows-служба и штатный установщик ещё не считаются реализованными. Старые документы диагностического Consent Pilot и Stage 7 сохранены отдельно как история разработки, а не как описание текущего Desktop.
+**Limitations noted in the earlier November 30 baseline:** control of elevated Windows windows, UAC, the sign-in screen, the Windows Service, and a general-purpose installer were not yet considered complete. Some installed-service Winlogon/PIN capabilities were subsequently demonstrated in specific configurations; see the current user guide for their scope. Historic diagnostic Consent Pilot and Stage 7 documents are preserved as development history, not as the description of current Desktop behavior.
 
-## Windows Host — только входящие подключения
+## Windows Host — incoming connections only
 
-Из той же кодовой базы собирается отдельная версия без операторских возможностей:
+A separate edition without operator capabilities is built from the same codebase:
 
 ~~~powershell
 npm.cmd run build -- --features product-runtime,host-only
 Copy-Item .\src-tauri\target\release\eloneal-desktop.exe .\src-tauri\target\release\eloneal-host.exe -Force
 ~~~
 
-Host показывает свой ID, принимает запросы, поддерживает подтверждение, постоянный пароль, передачу изображения и управление удалённым оператором. Он **не может сам инициировать подключение к другому устройству**: запрет реализован в нативных командах, а не только скрытием формы. Отключены также исходящие операторские команды управления чужим экраном, выбор его монитора и инициирование отправки файлов; приём файлов и завершение сеанса сохранены.
+Host displays its own ID, receives requests, supports approval, a permanent password, screen sharing, and remote control by an operator. It **cannot initiate a connection to another device**: the restriction is enforced by native commands, not merely by hiding a form. Outbound commands to control another screen, select its monitor, and initiate file transfers are also disabled; receiving files and ending a session remain available.
 
-Обычная полная версия собирается без `host-only`, как прежде. Обе сборки используют один Cargo-пакет и по умолчанию один выходной файл, поэтому сохраняйте Host-копию до следующей сборки. Это пока EXE без установщика и без Windows-службы.
+The normal Full Operator is built without `host-only`. Both editions use one Cargo package and by default produce the same output filename, so keep a copy of the Host EXE before the next build. This particular build is an EXE without an installer or Windows Service.
 
-## Генерация Host-пакета одной кнопкой
+## One-click Host package generation
 
-Полная версия может содержать встроенный Host-only EXE. После выбора сервера приложение создаёт один EXE с уже встроенным адресом и уникальным ID комплекта; на компьютере клиента не нужны компиляторы, распаковка и ручной ввод адреса.
+Full Operator can include an embedded Host-only EXE. After a server is selected, the application produces a single EXE with that server address and a unique package ID already embedded. Customers do not need a compiler, extraction, or manual server address entry.
 
-См. [генератор Host-пакетов](../../docs/build/host-package.md). Для сборки версии оператора с генератором запустите из корня проекта:
+See the [Host package generator guide](../../docs/build/host-package.md). To build Operator with the generator, run from the project root:
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-support-distribution.ps1
 ~~~
 
-Встроенный шаблон компилируется только в `host-only`; это не переименованный операторский EXE. Получатель запускает **один готовый EXE**. Профиль JSON физически находится внутри него (HTTPS-сервер и случайный ID комплекта), никаких внешних настроек или README не требуется. Пароли и приватные ключи не включаются.
+The embedded template is compiled as `host-only`; it is not a renamed Operator EXE. The recipient runs **one prepared EXE**. A JSON profile is physically embedded in that file (HTTPS server address and random package ID), so no external settings or README are needed. Passwords and private keys are not included.
 
-## Карточки удалённых компьютеров
+## Remote computer cards
 
-Полная версия автоматически запоминает ID компьютеров после первого полученного кадра удалённого экрана. В интерфейсе есть «Последние», «Избранное», «Адресная книга», поиск, переименование и повторное подключение нажатием на карточку. **Один оператор, один сервер** — используется текущий сервер, указанный в настройках; в карточках нет отдельной серверной конфигурации. Файл локальной адресной книги: `%LOCALAPPDATA%\EloneAl\Remote\address-book.json`. Host-only не изменён.
+Full Operator automatically remembers device IDs once the first remote-screen frame has arrived. The interface includes **Recent**, **Favorites**, and **Address Book**, plus search, renaming, and reconnecting by clicking a card. **One operator, one server:** the current server from application settings is used; individual cards have no separate server configuration. The local address book is stored at `%LOCALAPPDATA%\EloneAl\Remote\address-book.json`. Host-only is unchanged.
 
-Подробнее: [Windows — адресная книга](../../docs/user-guide/windows.md).
+More: [Windows address book](../../docs/user-guide/windows.md).
 
-## Host Standard: полный интерфейс без управления чужими ПК
+## Host Standard: full UI without controlling other PCs
 
-Дополнительно к компактному Host-only есть отдельный `host-standard` (feature). Он показывает знакомое окно основной программы с двумя блоками, настройками и идентификатором компьютера; вторая колонка предназначена для приёма помощи, а не для отправки исходящих запросов. Host Standard наследует все запреты Host-only на уровне Rust. Сборка: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-host-standard.ps1`. Подробнее в [Windows build guide](../../docs/build/windows.md).
+In addition to compact Host-only, a separate `host-standard` Cargo feature provides the familiar main program window, with two panels, settings, and device ID. The second panel is for receiving support, not sending outbound requests. Host Standard inherits Host-only restrictions at the Rust level. Build with `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-host-standard.ps1`. See the [Windows build guide](../../docs/build/windows.md).
 
-**Срок действия ID:** полноценная версия, самостоятельно собранный компактный Host-only и Host Standard регистрируются с постоянным ID. Только созданный оператором однофайловый Host EXE для разовой помощи получает временный ID на 24 часа с первой регистрации. Оба Host сохраняют запрет на исходящие подключения независимо от срока действия идентификатора.
+**ID lifetime:** Full Operator, independently built compact Host-only, and Host Standard all register a permanent ID. Only a single-file Temporary Host generated by Operator for one-time support receives a 24-hour ID from first registration. Host-only editions cannot initiate outbound sessions regardless of ID lifetime.
 
-Для **временного Host EXE**, созданного кнопкой, постоянный пароль полностью запрещён в Rust-агенте, а настройка скрыта в интерфейсе. Разрешение на входящее подключение подтверждается вручную. Полная версия и Host Standard сохраняют возможность постоянного пароля.
+For a **Temporary Host EXE** generated using the button, the permanent password is completely disabled in the Rust agent and the setting is hidden in the UI. Incoming connections require manual approval. Full Operator and Host Standard retain permanent-password support.
