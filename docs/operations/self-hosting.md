@@ -1,27 +1,27 @@
 # Self-hosting EloneAl Remote
 
-EloneAl Remote — независимая self-hosted система удалённого доступа. Для действующего Windows MVP используются собственные **Relay** и **Authority** на Go и две базы **MySQL 8.4**.
+EloneAl Remote is an independent, self-hosted remote access system. The working Windows MVP uses dedicated Go **Relay** and **Authority** services and two **MySQL 8.4** databases.
 
-## Установка на новой Ubuntu
+## Installing on a new Ubuntu server
 
-**Актуальная инструкция:** [Установка собственного сервера](../installation/server-ubuntu.md).
+**Current instructions:** [Install your own server](../installation/server-ubuntu.md).
 
-В `main` после первого публичного релиза добавлены **два основных SQL-файла**:
+Two primary SQL files were added to `main` after the first public release:
 
-- [`01-new-databases.sql`](../../server/setup/01-new-databases.sql) — создаёт обе базы и подключает SQL-миграции таблиц. Основная база: 7 таблиц; Authority: 5 таблиц, по схеме рабочего сервера от 3 декабря 2026 года.
-- [`02-new-accounts.sql`](../../server/setup/02-new-accounts.sql) — создаёт пять SQL-пользователей с паролями, сгенерированными MySQL, и назначает раздельные права.
+- [`01-new-databases.sql`](../../server/setup/01-new-databases.sql) creates both databases and sources their SQL table migrations: 7 tables for the primary database and 5 for Authority, based on the working server's schema as of December 3, 2026.
+- [`02-new-accounts.sql`](../../server/setup/02-new-accounts.sql) creates five separate SQL users with MySQL-generated passwords and grants their respective privileges.
 
-Для новой установки после создания собственных ключей Authority нужна **одна начальная строка** `session_meta` (обычный SQL `INSERT` с `deployment_id` из нового `trusted-deployment.json`); команда приведена в инструкции. Дополнительный Go/Bash bootstrap **не нужен**. Обе службы управляются обычными `systemd` unit-файлами.
+After generating new Authority keys for a fresh installation, add **one initial `session_meta` row** using a normal SQL `INSERT` and the new `deployment_id` from `trusted-deployment.json`. The command appears in the installation guide. No additional Go or Bash bootstrap executable is necessary. Both services use ordinary `systemd` units.
 
-**Условия:** только пустые БД на новом сервере, свой DNS, сертификаты TLS, приватный IP Authority, внешний firewall/NAT. **Nginx не обязателен:** обе Go-службы сами завершают TLS 1.3. Простое TLS-проксирование без интеграции не эквивалентно их модели доверия.
+**Requirements:** empty databases on a new server, your own DNS, TLS certificates, a private IP for Authority, and an external firewall/NAT. **Nginx is not required:** both Go services terminate TLS 1.3 themselves. An unintegrated TLS-terminating reverse proxy is not interchangeable with their trust model.
 
-## Безопасность и совместимость
+## Security and compatibility
 
-- Продуктовый Relay требует реального сетевого периметра; флаг `ELONEAL_ROUTER_PERIMETER_PILOT=1` не создаёт firewall-правила.
-- `authority.<домен Relay>` использует отдельный сертификат и DNS-имя для discovery на TCP 43872.
-- Штатная attended-политика не доказывает невозможность клонирования устройств. Сеансы всё ещё требуют текущих сертификатов, проверки допуска и согласия удалённого клиента.
-- **Не выполняйте** первичные SQL-файлы, `Authority -mode init` и начальный `INSERT` на уже работающем сервере.
-- Эти установочные материалы в `main` **не вошли в тег `v0.1.0-alpha.9-public.1`**, а первый полный проход на чистой Ubuntu и сборка/проверка остаются за владельцем установки.
-- ACME-продление/синхронизация локальных копий сертификатов, схема восстановления Authority и адаптация к VPS без приватного IP пока требуют администрирования.
+- Product Relay requires a real external network perimeter; `ELONEAL_ROUTER_PERIMETER_PILOT=1` does not create firewall rules.
+- `authority.<Relay hostname>` uses its own DNS name and certificate for discovery on TCP 43872.
+- The current attended policy does not prove that device cloning is impossible. Sessions still require current certificates, admission checks, and consent from the remote endpoint.
+- **Do not execute** fresh-install SQL, `Authority -mode init`, or the initial policy `INSERT` on an existing live server.
+- These files in `main` **are not included in tag `v0.1.0-alpha.9-public.1`**. The first complete clean-Ubuntu deployment and build/verification must be performed by the deployment owner.
+- ACME certificate renewal and synchronization of local certificate copies, Authority recovery procedures, and adaptation to VPS environments without private IPs still require administrative work.
 
-[Windows: руководство пользователя](../user-guide/windows.md) · [Windows: сборка](../build/windows.md) · [Публичный Release](https://github.com/OneATV/EloneAl_Remote_Public/releases/tag/v0.1.0-alpha.9-public.1).
+[Windows user guide](../user-guide/windows.md) · [Windows build guide](../build/windows.md) · [First public release](https://github.com/OneATV/EloneAl_Remote_Public/releases/tag/v0.1.0-alpha.9-public.1).
