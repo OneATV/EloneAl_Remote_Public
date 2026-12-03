@@ -1,24 +1,24 @@
-# EloneAl Remote — продуктовая дорожная карта
+# EloneAl Remote — Product Roadmap
 
-**Обновлено: 3 декабря 2026.** Статус основан на практических проверках владельца проекта, а не на независимой сертификации. Рабочая ветка разработки: `main`; этот репозиторий — отдельная публикационная копия.
+**Updated: December 3, 2026.** Status is based on practical tests performed by the project owner, not independent certification. The active development branch is `main`; this repository is a separate publication snapshot.
 
-## Реализовано: Windows MVP `0.1.0-alpha.9`
+## Implemented: Windows MVP `0.1.0-alpha.9`
 
-- [x] Собственные Relay + Authority на Go и MySQL 8.4.
-- [x] Windows ↔ Windows через собственный сервер; постоянные идентификаторы устройств.
-- [x] Экран, мышь, клавиатура, буфер обмена, передача файлов, файловый менеджер.
-- [x] Постоянный пароль при разрешённой политике и ручное согласие на входящее подключение.
-- [x] Full Operator, Host Standard, Host-only, временный Host EXE с ID на 24 часа.
-- [x] История подключений, адресная книга и избранное.
-- [x] Режим Windows-службы, работа с Winlogon/PIN и защищённым рабочим столом в испытанной конфигурации.
+- [x] Self-hosted Go Relay and Authority services, with MySQL 8.4.
+- [x] Windows ↔ Windows connections through an owned server; permanent device identifiers.
+- [x] Screen sharing, mouse, keyboard, clipboard, file transfer, and a file manager.
+- [x] Permanent password where policy permits and manual consent for incoming connections.
+- [x] Full Operator, Host Standard, Host-only, and a temporary Host EXE with a 24-hour ID.
+- [x] Connection history, address book, and favorites.
+- [x] Windows Service mode with Winlogon/PIN and secure-desktop access in the tested configuration.
 
-## В работе и далее
+## In progress and planned
 
-1. **Windows:** устойчивость после сворачивания/разворачивания окон, корректность управления при переключении фокуса, переподключение, доработка UX.
-2. **Распространение:** подписанные EXE, фиксированный идентификатор каждой сборки, проверяемые контрольные суммы, установщик и обновления.
-3. **Сервер:** воспроизводимое развёртывание с нуля, настройка прав и доверия, экспорт/восстановление конфигурации и базы.
-4. **Безопасность:** документирование и испытания времени отзыва, границ E2E, привилегий службы и файловых операций.
-5. **macOS:** отдельный клиент/Host на базе действующей архитектуры, пока без статуса готового выпуска.
-6. **Другие ОС:** Linux, Android и Android TV не являются частью готовой Windows-сборки.
+1. **Windows:** reliability after minimizing/restoring windows, control after focus changes, reconnection, and UX improvements.
+2. **Distribution:** signed EXEs, fixed identification of each build, verifiable checksums, installers, and updates.
+3. **Server:** reproducible setup from scratch, permissions and trust configuration, export/restore of configuration and databases.
+4. **Security:** documenting and testing revocation timing, E2E boundaries, service privileges, and file operations.
+5. **macOS:** a separate client/Host based on the existing architecture; not yet released.
+6. **Other OSes:** Linux, Android, and Android TV are not part of the finished Windows build.
 
-Сборки и испытания выполняет владелец проекта; эта публикация сама не запускает их и не объявляет новые допуски.
+Builds and tests are performed by the project owner; publishing this repository does not run them or constitute approval of new configurations.
