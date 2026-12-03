@@ -71,6 +71,7 @@ type Authorizer struct {
 	now     func() time.Time
 	limit   int
 	entries map[Token]*entry
+	multiViewer bool // product attended mode only; legacy admission stays exclusive
 }
 
 func New(policy Policy, limit int) (*Authorizer, error) {
@@ -187,11 +188,22 @@ func (a *Authorizer) Join(ctx context.Context, c Context, p Principal) (Reply, e
 		if len(a.entries) >= a.limit {
 			return Reply{}, ErrDenied
 		}
+		activeViewer := 0
 		for _, other := range a.entries {
-			if other.retired.IsZero() && (other.context.Viewer.ID == c.Viewer.ID || other.context.Viewer.ID == c.Host.ID || other.context.Host.ID == c.Viewer.ID || other.context.Host.ID == c.Host.ID) {
+			if !other.retired.IsZero() {continue}
+			// An active Host can never be reused by another controller. An
+			// existing Host must not become a viewer of another session.
+			if other.context.Host.ID == c.Host.ID ||
+				other.context.Viewer.ID == c.Host.ID ||
+				other.context.Host.ID == c.Viewer.ID {
 				return Reply{}, ErrDenied
 			}
+			if other.context.Viewer.ID == c.Viewer.ID {
+				if !a.multiViewer {return Reply{}, ErrDenied}
+				activeViewer++
+			}
 		}
+		if activeViewer >= 5 {return Reply{}, ErrDenied}
 	}
 	s, err := a.check(ctx, c)
 	now = a.now()

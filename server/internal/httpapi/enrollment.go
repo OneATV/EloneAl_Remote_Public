@@ -70,6 +70,7 @@ func NewHandlerWithRegistration(svc *identity.Service, ping func(context.Context
 				ChallengeID string `json:"challenge_id"`
 				PublicKey   string `json:"public_key"`
 				Signature   string `json:"signature"`
+                Temporary   bool   `json:"temporary"`
 			}
 			if !readJSON(w, r, &req) {
 				return
@@ -82,13 +83,15 @@ func NewHandlerWithRegistration(svc *identity.Service, ping func(context.Context
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 			defer cancel()
-			id, created, err := svc.Complete(ctx, req.ChallengeID, key, sig)
+			id, created, err := svc.CompleteWithTemporary(ctx, req.ChallengeID, key, sig, req.Temporary)
 			if err != nil {
 				switch {
 				case errors.Is(err, identity.ErrInvalidProof):
 					respond(w, http.StatusUnauthorized, map[string]string{"error": "invalid device proof"})
 				case errors.Is(err, quickregistry.ErrRevoked):
 					respond(w, http.StatusForbidden, map[string]string{"error": "device identity revoked"})
+                case errors.Is(err, quickregistry.ErrExpired):
+                    respond(w, http.StatusGone, map[string]string{"error": "temporary device ID expired"})
 				case errors.Is(err, quickregistry.ErrPrivateEnrollmentFull):
 					respond(w, http.StatusConflict, map[string]string{"error": "private pilot device capacity reached"})
 				default:

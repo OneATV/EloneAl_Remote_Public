@@ -273,6 +273,9 @@ func NewAttendedPolicy(db *sql.DB,deployment Token,epoch uint64,limit int,
         return stamp,nil
     },p.Claim,limit)
     if err!=nil{return nil,err}
+    // An attended Operator may concurrently manage up to five distinct Hosts.
+    // The closed pilot intentionally retains its original exclusivity.
+    a.multiViewer=true
     a.finalize=func(ctx context.Context,c Context,expected PolicyStamp,observe func()error)error{
         return p.finalObservation(ctx,c,expected,certificateVeto,observe)
     }

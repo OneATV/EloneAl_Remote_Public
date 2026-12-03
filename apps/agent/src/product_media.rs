@@ -40,11 +40,14 @@ pub(super) struct ScreenTile {
 struct Region { x:usize, y:usize, width:usize, height:usize, reset:bool }
 
 pub(super) struct CaptureUpdates {
-    desktop: DxgiDuplicationApi,
+    desktop: Option<DxgiDuplicationApi>,
+    secure_mode:bool,
     monitor_id:u16,
     monitor_width:u32,
     monitor_height:u32,
     monitor_rotation:u16,
+    monitor_left:i32,
+    monitor_top:i32,
     previous: Vec<u8>,
     current: Vec<u8>,
     scratch: Vec<u8>,
@@ -70,6 +73,14 @@ fn dimensions(sw:usize,sh:usize)->Result<(usize,usize),MediaError> {
     let (w,h)=(w&!1,h&!1);
     if w<2 || h<2 || w*h>MAX_WIDTH*MAX_HEIGHT {return Err(MediaError::InvalidImage)}
     Ok((w,h))
+}
+
+/// Predicted size of a normal DXGI frame for the current Windows display.
+/// This is independent of whether Desktop Duplication can produce a frame
+/// right now (for example while a GPU-backed VM window changes focus).
+pub(crate) fn expected_capture_dimensions(monitor:&MonitorDetails)->Option<(u16,u16)> {
+    let (width,height)=dimensions(monitor.width as usize,monitor.height as usize).ok()?;
+    Some((u16::try_from(width).ok()?,u16::try_from(height).ok()?))
 }
 
 fn resize_bgra(src:&[u8],sw:usize,sh:usize,dw:usize,dh:usize,dst:&mut Vec<u8>)
@@ -145,42 +156,89 @@ fn tile_changed(current:&[u8],previous:&[u8],screen_width:usize,r:Region)->bool 
 }
 
 impl CaptureUpdates {
-    pub(super) fn new(fps:u32,monitor:&MonitorDetails)->Result<Self,MediaError> {
-        if !(5..=60).contains(&fps){return Err(MediaError::Limit)}
-        let selected=product_monitors::capture_monitor(monitor.id).map_err(|_|MediaError::Capture)?;
-        let desktop=DxgiDuplicationApi::new_options(
-            selected,
-            &[DxgiDuplicationFormat::Bgra8],
-        ).map_err(|_|MediaError::Capture)?;
+    fn blank(fps:u32,monitor:&MonitorDetails,
+        desktop:Option<DxgiDuplicationApi>)->Self{
         let now=Instant::now();
-        Ok(Self{desktop,monitor_id:monitor.id,monitor_width:monitor.width,
-            monitor_height:monitor.height,monitor_rotation:monitor.rotation,
+        Self{secure_mode:desktop.is_none(),desktop,monitor_id:monitor.id,
+            monitor_width:monitor.width,monitor_height:monitor.height,
+            monitor_rotation:monitor.rotation,
+            monitor_left:monitor.left,monitor_top:monitor.top,
             previous:Vec::new(),current:Vec::new(),
             scratch:Vec::new(),oriented:Vec::new(),rgba:Vec::new(),
             pending:VecDeque::new(),dimensions:None,started:now,
             last_capture:None,last_refresh:now,next_sequence:1,
-            cadence:Duration::from_secs_f64(1.0/fps as f64)})
+            cadence:Duration::from_secs_f64(1.0/fps as f64)}
+    }
+    pub(super) fn new(fps:u32,monitor:&MonitorDetails)->Result<Self,MediaError> {
+        if !(5..=60).contains(&fps){return Err(MediaError::Limit)}
+        let selected=product_monitors::capture_monitor(monitor.id).map_err(|_|MediaError::Capture)?;
+        let desktop=DxgiDuplicationApi::new_options(
+            selected,&[DxgiDuplicationFormat::Bgra8],
+        ).map_err(|_|MediaError::Capture)?;
+        Ok(Self::blank(fps,monitor,Some(desktop)))
+    }
+    pub(super) fn new_secure(monitor:&MonitorDetails)->Self{
+        Self::blank(30,monitor,None)
+    }
+    pub(super) fn secure_mode(&self)->bool{self.secure_mode}
+    /// Replace the DXGI source with a Winlogon frame supplied by the
+    /// installed SYSTEM helper. Pixels remain inside the E2E Host process.
+    /// The same monotonic tile sequence is retained across desktop switches.
+    pub(super) fn secure_frame(&mut self,monitor:&MonitorDetails,
+        width:u16,height:u16,bgra:&[u8])->Result<(),MediaError>{
+        let (w,h)=(width as usize,height as usize);
+        if w<2 || h<2 || w>1280 || h>720 ||
+            bgra.len()!=w.checked_mul(h).and_then(|n|n.checked_mul(4))
+                .ok_or(MediaError::InvalidImage)?{
+            return Err(MediaError::InvalidImage)
+        }
+        if !self.secure_mode || self.needs_monitor_update(monitor){
+            self.suspend();
+            self.monitor_id=monitor.id;
+            self.monitor_width=monitor.width;
+            self.monitor_height=monitor.height;
+            self.monitor_rotation=monitor.rotation;
+            self.monitor_left=monitor.left;
+            self.monitor_top=monitor.top;
+            self.secure_mode=true;
+        }
+        let now=Instant::now();
+        self.current.clear();
+        self.current.extend_from_slice(bgra);
+        let refresh=self.dimensions!=Some((w,h)) ||
+            self.previous.len()!=self.current.len() ||
+            now.duration_since(self.last_refresh)>=REFRESH_INTERVAL;
+        self.pending.clear();
+        for y in (0..h).step_by(TILE){
+            for x in (0..w).step_by(TILE){
+                let region=Region{x,y,width:(w-x).min(TILE),
+                    height:(h-y).min(TILE),reset:false};
+                if refresh || tile_changed(&self.current,&self.previous,w,region){
+                    self.pending.push_back(region);
+                }
+            }
+        }
+        if refresh{
+            if let Some(first)=self.pending.front_mut(){first.reset=true}
+            self.last_refresh=now;
+        }
+        self.dimensions=Some((w,h));
+        std::mem::swap(&mut self.previous,&mut self.current);
+        Ok(())
     }
     pub(super) fn needs_monitor_update(&self,monitor:&MonitorDetails)->bool{
         self.monitor_id!=monitor.id || self.monitor_width!=monitor.width ||
         self.monitor_height!=monitor.height ||
-        self.monitor_rotation!=monitor.rotation
+        self.monitor_rotation!=monitor.rotation ||
+        self.monitor_left!=monitor.left || self.monitor_top!=monitor.top
     }
-    /// Switch DXGI sources without resetting the monotonic tile sequence.
-    /// The next emitted tile is a full-frame reset, even when the monitors
-    /// have identical dimensions.
-    pub(super) fn select_monitor(&mut self,monitor:&MonitorDetails)->Result<(),MediaError>{
-        if !self.needs_monitor_update(monitor){return Ok(())}
-        let selected=product_monitors::capture_monitor(monitor.id)
-            .map_err(|_|MediaError::Capture)?;
-        let desktop=DxgiDuplicationApi::new_options(
-            selected,&[DxgiDuplicationFormat::Bgra8]
-        ).map_err(|_|MediaError::Capture)?;
-        self.desktop=desktop;
-        self.monitor_id=monitor.id;
-        self.monitor_width=monitor.width;
-        self.monitor_height=monitor.height;
-        self.monitor_rotation=monitor.rotation;
+    // Drop the invalid DXGI duplication before attempting to acquire it
+    // again. Keep the E2E sequence and timestamp origin: a replacement
+    // capture must begin with a reset tile, not a new wire session.
+    pub(super) fn suspended(&self)->bool{self.desktop.is_none()}
+    pub(super) fn suspend(&mut self){
+        self.desktop=None;
+        self.secure_mode=false;
         self.previous.zeroize();
         self.previous.clear();
         self.current.zeroize();
@@ -190,6 +248,25 @@ impl CaptureUpdates {
         self.pending.clear();
         self.dimensions=None;
         self.last_capture=None;
+    }
+    /// Switch or restore DXGI without resetting the monotonic E2E sequence.
+    /// The next emitted tile is a full-frame reset even for the same monitor.
+    pub(super) fn select_monitor(&mut self,monitor:&MonitorDetails)->Result<(),MediaError>{
+        if !self.needs_monitor_update(monitor) && !self.suspended(){return Ok(())}
+        self.suspend();
+        let selected=product_monitors::capture_monitor(monitor.id)
+            .map_err(|_|MediaError::Capture)?;
+        let desktop=DxgiDuplicationApi::new_options(
+            selected,&[DxgiDuplicationFormat::Bgra8]
+        ).map_err(|_|MediaError::Capture)?;
+        self.desktop=Some(desktop);
+        self.secure_mode=false;
+        self.monitor_id=monitor.id;
+        self.monitor_width=monitor.width;
+        self.monitor_height=monitor.height;
+        self.monitor_rotation=monitor.rotation;
+        self.monitor_left=monitor.left;
+        self.monitor_top=monitor.top;
         Ok(())
     }
 
@@ -199,7 +276,7 @@ impl CaptureUpdates {
             return Ok(())
         }
         let (w,h)={
-            let mut frame=match self.desktop.acquire_next_frame(33){
+            let mut frame=match self.desktop.as_mut().ok_or(MediaError::Capture)?.acquire_next_frame(33){
                 Ok(f)=>f,
                 Err(DxgiError::Timeout)=>return Ok(()),
                 Err(_)=>return Err(MediaError::Capture),
@@ -234,6 +311,12 @@ impl CaptureUpdates {
             }
             (w,h)
         };
+        // DXGI captures desktop pixels but omits the hardware pointer.
+        // Draw the real Windows cursor before tile differencing so old
+        // pointer positions are automatically restored on the next frame.
+        let _ = crate::cursor_overlay::compose(&mut self.current, w, h,
+            self.monitor_width as usize, self.monitor_height as usize,
+            self.monitor_left, self.monitor_top);
         self.last_capture=Some(now);
         let refresh=self.dimensions!=Some((w,h)) ||
             self.previous.len()!=self.current.len() ||
@@ -260,7 +343,10 @@ impl CaptureUpdates {
 
     pub(super) fn next(&mut self)->Result<Option<ScreenTile>,MediaError>{
         if self.next_sequence==u64::MAX {return Err(MediaError::Sequence)}
-        if self.pending.is_empty(){self.capture_changes()?;}
+        if self.pending.is_empty(){
+            if self.secure_mode{return Ok(None)}
+            self.capture_changes()?;
+        }
         let Some(region)=self.pending.pop_front() else{return Ok(None)};
         let (w,h)=self.dimensions.ok_or(MediaError::InvalidImage)?;
         self.rgba.resize(region.width*region.height*4,0);

@@ -45,7 +45,7 @@ func TestPerimeterPilotRoutesNoSourceIPAllowlist(t *testing.T) {
 		req := httptest.NewRequest(method, "https://test.example"+path, nil)
 		req.RemoteAddr = net.JoinHostPort(peer, "1337")
 		req.TLS.Version = tlsVersion
-		req.Header.Set("X-Forwarded-For", "10.20.40.19")
+		req.Header.Set("X-Forwarded-For", "10.100.0.19")
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		if rec.Code != want {
@@ -61,14 +61,14 @@ func TestPerimeterPilotRoutesNoSourceIPAllowlist(t *testing.T) {
 			}
 		}
 	}
-	for _, peer := range []string{"10.20.30.145", "10.20.40.19", "10.20.40.70", "198.51.100.3", "2001:db8::1"} {
+	for _, peer := range []string{"192.168.56.145", "10.100.0.19", "10.100.0.70", "198.51.100.3", "2001:db8::1"} {
 		check("GET", "/v1/hello", peer, tls.VersionTLS13, http.StatusOK)
 		check("POST", "/v1/devices/challenge", peer, tls.VersionTLS13, http.StatusNoContent)
 		check("GET", "/v1/devices/connect", peer, tls.VersionTLS13, http.StatusNoContent)
 	}
 	check("POST", "/v1/devices/register", "198.51.100.3", tls.VersionTLS12, http.StatusForbidden)
 	check("GET", "/v1/hello", "198.51.100.3", tls.VersionTLS12, http.StatusOK)
-	check("GET", "/readyz", "10.20.30.145", tls.VersionTLS13, http.StatusNotFound)
+	check("GET", "/readyz", "192.168.56.145", tls.VersionTLS13, http.StatusNotFound)
 	if enrolled != 5 || links != 5 {
 		t.Fatalf("incorrect routing: enrollment %d link %d", enrolled, links)
 	}
@@ -95,7 +95,7 @@ func TestPerimeterPilotStillRateLimitsAndValidatesHandlers(t *testing.T) {
 	for i := 0; i < 13; i++ {
 		req := httptest.NewRequest(http.MethodPost, "https://test.example/v1/devices/challenge", nil)
 		req.TLS.Version = tls.VersionTLS13
-		req.RemoteAddr = net.JoinHostPort("10.20.40.19", "1337")
+		req.RemoteAddr = net.JoinHostPort("10.100.0.19", "1337")
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		if i < 12 && rec.Code != http.StatusNotFound {
@@ -122,11 +122,11 @@ func TestPerimeterLinksRequireRegisteredDeviceAndProof(t *testing.T) {
 		registered bool
 		correctSignature bool
 	}{
-		{"registered LAN device", "10.20.30.146", true, true},
-		{"registered VPN device", "10.20.40.70", true, true},
+		{"registered LAN device", "192.168.56.146", true, true},
+		{"registered VPN device", "10.100.0.70", true, true},
 		{"registered public source (router MUST block)", "198.51.100.2", true, true},
-		{"unregistered VPN key", "10.20.40.19", false, true},
-		{"forged signature on registered key", "10.20.30.145", true, false},
+		{"unregistered VPN key", "10.100.0.19", false, true},
+		{"forged signature on registered key", "192.168.56.145", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -253,7 +253,7 @@ func TestPerimeterEnrollmentRequiresFreshSignedProof(t *testing.T) {
 		}
 		return result
 	}
-	challenge := post("/v1/devices/challenge", "10.20.30.146",
+	challenge := post("/v1/devices/challenge", "192.168.56.146",
 		map[string]string{"public_key": key}, http.StatusOK)
 	id, ok := challenge["challenge_id"].(string)
 	if !ok {
@@ -265,7 +265,7 @@ func TestPerimeterEnrollmentRequiresFreshSignedProof(t *testing.T) {
 	}
 	message := identity.Message("test.example", id, nonce, key)
 	wrongSig := base64.RawURLEncoding.EncodeToString(ed25519.Sign(wrongSecret, message))
-	post("/v1/devices/register", "10.20.40.35",
+	post("/v1/devices/register", "10.100.0.35",
 		map[string]string{"challenge_id": id, "public_key": key, "signature": wrongSig},
 		http.StatusUnauthorized)
 	if store.registered != 0 {
@@ -273,7 +273,7 @@ func TestPerimeterEnrollmentRequiresFreshSignedProof(t *testing.T) {
 	}
 	// The wrong signature consumed the challenge; replay cannot register.
 	rightSig := base64.RawURLEncoding.EncodeToString(ed25519.Sign(secret, message))
-	post("/v1/devices/register", "10.20.40.19",
+	post("/v1/devices/register", "10.100.0.19",
 		map[string]string{"challenge_id": id, "public_key": key, "signature": rightSig},
 		http.StatusUnauthorized)
 	challenge = post("/v1/devices/challenge", "198.51.100.22",
@@ -282,7 +282,7 @@ func TestPerimeterEnrollmentRequiresFreshSignedProof(t *testing.T) {
 	nonce = challenge["nonce"].(string)
 	rightSig = base64.RawURLEncoding.EncodeToString(ed25519.Sign(secret,
 		identity.Message("test.example", id, nonce, key)))
-	okResult := post("/v1/devices/register", "10.20.40.70",
+	okResult := post("/v1/devices/register", "10.100.0.70",
 		map[string]string{"challenge_id": id, "public_key": key, "signature": rightSig},
 		http.StatusCreated)
 	if okResult["device_id"] != "123456789" || store.registered != 1 {

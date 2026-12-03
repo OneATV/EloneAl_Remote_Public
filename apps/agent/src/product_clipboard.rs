@@ -1,7 +1,23 @@
 //! Windows CF_UNICODETEXT clipboard bridge for an explicitly consented
 //! product session. Access is native on the user desktop; the Relay never sees
 //! plaintext. Do not synchronize pre-existing contents when a session starts.
-use std::{ffi::c_void,ptr,thread,time::Duration};
+use std::{ffi::c_void,ptr,thread,time::Duration,sync::Mutex};
+
+// Only the foreground Operator session may exchange local clipboard text.
+// A second remote window must never read or rewrite another Host's clipboard.
+static FOCUSED_VIEWER:Mutex<Option<String>>=Mutex::new(None);
+
+pub(crate) fn set_focused_session(request:&str,focused:bool){
+    if let Ok(mut owner)=FOCUSED_VIEWER.lock(){
+        if focused {*owner=Some(request.to_owned());}
+        else if owner.as_deref()==Some(request){*owner=None;}
+    }
+}
+
+pub(crate) fn session_focused(request:&str)->bool{
+    FOCUSED_VIEWER.lock().is_ok_and(|owner|owner.as_deref()==Some(request))
+}
+
 
 pub(crate) const MAX_TEXT_BYTES:usize=256*1024;
 const CF_UNICODETEXT:u32=13;
@@ -103,6 +119,10 @@ impl ClipboardSync{
         }
         true
     }
+    // When focus changes, do not automatically forward clipboard text left
+    // by ANOTHER remote session into the newly selected Host.
+    pub(crate) fn refresh_baseline(&mut self){self.last=self.read_text();}
+
     pub(crate) fn take_local_change(&mut self)->Option<String>{
         let current=self.read_text()?;
         if self.last.as_deref()==Some(current.as_str()){return None}

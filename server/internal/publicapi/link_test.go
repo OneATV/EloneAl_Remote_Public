@@ -149,7 +149,7 @@ func TestPrivateTrustedPeerLinkRequiresVerifiedRegistration(t *testing.T) {
 				return "", errors.New("identity not registered")
 			}
 			return "123456789", nil
-		}, presence.New(), 2, true, "10.20.40.19", hex.EncodeToString(second[:]),
+		}, presence.New(), 2, true, "10.100.0.19", hex.EncodeToString(second[:]),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -161,9 +161,9 @@ func TestPrivateTrustedPeerLinkRequiresVerifiedRegistration(t *testing.T) {
 		secret  ed25519.PrivateKey
 		allowed bool
 	}{
-		{"trusted registered device", "10.20.40.19", device, secret, true},
-		{"untrusted source with forwarded spoof", "10.20.30.145", device, secret, false},
-		{"trusted unregistered device", "10.20.40.19", unknown, unknownSecret, false},
+		{"trusted registered device", "10.100.0.19", device, secret, true},
+		{"untrusted source with forwarded spoof", "192.168.56.145", device, secret, false},
+		{"trusted unregistered device", "10.100.0.19", unknown, unknownSecret, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Simulate a router-observed source address without giving any
@@ -178,7 +178,7 @@ func TestPrivateTrustedPeerLinkRequiresVerifiedRegistration(t *testing.T) {
 				HandshakeTimeout: 2 * time.Second,
 			}
 			headers := make(http.Header)
-			headers.Set("X-Forwarded-For", "10.20.40.19")
+			headers.Set("X-Forwarded-For", "10.100.0.19")
 			c, _, dialErr := dialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), headers)
 			if dialErr != nil {
 				t.Fatal(dialErr)
@@ -215,7 +215,7 @@ func TestPrivateTrustedPeerLinkRequiresVerifiedRegistration(t *testing.T) {
 			}
 		})
 	}
-	for _, invalid := range []string{"8.8.8.8", "10.20.40.0/24", "::ffff:10.20.40.19"} {
+	for _, invalid := range []string{"8.8.8.8", "10.100.0.0/24", "::ffff:10.100.0.19"} {
 		if _, err := NewLinkHandlerWithConsentTrustedPeer(ctx, "test.example",
 			hex.EncodeToString(first[:]), func(context.Context, []byte) (string,error) {
 				return "123456789", nil

@@ -8,12 +8,25 @@ use ring::rand::{SecureRandom,SystemRandom};
 use std::{fs::{self,OpenOptions},io::Write,path::PathBuf};
 use zeroize::Zeroizing;
 
+// Temporary, generated Host packages require consent for every incoming
+// session. Permanent-password access is unavailable in that edition,
+// regardless of whether the UI is modified or a verifier is placed on disk.
+fn allow_unattended_password()->Result<bool,String>{
+    if cfg!(feature="host-isolation") && !cfg!(feature="host-standard") {
+        return crate::host_profile::read()
+            .map(|profile|profile.is_none())
+            .map_err(|e|format!("Host profile unavailable: {e}"));
+    }
+    Ok(true)
+}
+
 fn path()->Result<PathBuf,String>{
     let mut path=identity::password_storage_path().map_err(|e|e.to_string())?;
     path.set_file_name("unattended-password.dpapi");
     Ok(path)
 }
 pub fn enabled()->Result<bool,String>{
+    if !allow_unattended_password()? {return Ok(false)}
     let path=path()?;
     if !path.exists(){return Ok(false)}
     // A damaged DPAPI record must never be treated as a valid credential.
@@ -36,6 +49,9 @@ fn load_hash()->Result<Option<Zeroizing<String>>,String>{
     Ok(Some(Zeroizing::new(hash)))
 }
 pub fn set(password:&str)->Result<(),String>{
+    if !allow_unattended_password()?{
+        return Err("Во временном Host нельзя установить постоянный пароль".into())
+    }
     if password.chars().count()<12 || password.len()>256 ||
        password.chars().any(char::is_control){
         return Err("Пароль должен содержать 12–256 символов без управляющих знаков".into())
@@ -71,6 +87,7 @@ pub fn disable()->Result<(),String>{
     }
 }
 pub(crate) fn verify(password:&str)->bool{
+    if !matches!(allow_unattended_password(),Ok(true)){return false}
     let Ok(Some(encoded))=load_hash() else{return false};
     let Ok(hash)=PasswordHash::new(&encoded) else{return false};
     Argon2::default().verify_password(password.as_bytes(),&hash).is_ok()

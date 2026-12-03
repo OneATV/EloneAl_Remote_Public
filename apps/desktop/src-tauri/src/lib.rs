@@ -5,6 +5,7 @@ compile_error!("The current EloneAl Remote Desktop pilot supports Windows only."
 
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     fs,
     io::ErrorKind,
     path::PathBuf,
@@ -15,18 +16,130 @@ use std::{
     thread,
     time::Instant,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(all(feature="product-runtime", feature="stage7-native-candidate"))]
 compile_error!("product runtime and diagnostic Stage7 are mutually exclusive");
+#[cfg(all(feature="host-only", feature="embedded-host-template"))]
+compile_error!("A Host-only build cannot embed the operator Host package generator");
 
 // Offline integration: commands are feature-selected; the agent
 // independently denies network start in this revision.
 #[cfg(feature="stage7-native-candidate")]
 mod stage7_candidate;
 mod product_screen;
+mod address_book;
+pub mod installed_service;
+mod service_pipe;
+pub mod secure_desktop;
+mod secure_desktop_capture;
+#[cfg(feature="embedded-host-template")]
+mod host_package;
 
 type TimedAction = (String, Instant);
+
+// A per-profile Windows kernel mutex prevents two GUI processes from
+// advertising the same DPAPI-backed device identity at the same time.
+// The service runs in session 0 and never acquires this user-session lock.
+#[cfg(feature="product-runtime")]
+struct ProfileOwner(isize);
+#[cfg(feature="product-runtime")]
+impl Drop for ProfileOwner {
+    fn drop(&mut self){
+        unsafe { CloseHandle(self.0 as *mut std::ffi::c_void); }
+    }
+}
+#[cfg(feature="product-runtime")]
+#[link(name="kernel32")]
+unsafe extern "system" {
+    fn CreateMutexW(attributes:*const std::ffi::c_void,
+        initial_owner:i32,name:*const u16)->*mut std::ffi::c_void;
+    fn GetLastError()->u32;
+    fn CloseHandle(handle:*mut std::ffi::c_void)->i32;
+}
+#[cfg(feature="product-runtime")]
+fn acquire_profile_owner()->Result<ProfileOwner,String>{
+    let profile=eloneal_agent::host_profile::data_root()
+        .map_err(|e|format!("Не удалось определить профиль компьютера: {e}"))?;
+    // Stable case-folded FNV-1a key; the mutex is process coordination,
+    // not a security principal or an authentication token.
+    let mut hash=0xcbf29ce484222325u64;
+    for byte in profile.to_string_lossy().to_lowercase().bytes(){
+        hash^=u64::from(byte);
+        hash=hash.wrapping_mul(0x100000001b3);
+    }
+    let name=format!("Local\\EloneAlRemote.DeviceOwner.{hash:016x}");
+    let wide:Vec<u16>=name.encode_utf16().chain(std::iter::once(0)).collect();
+    let handle=unsafe {CreateMutexW(std::ptr::null(),0,wide.as_ptr())};
+    if handle.is_null(){
+        return Err("Не удалось создать локальную защиту от повторного запуска Host".into())
+    }
+    if unsafe{GetLastError()}==183 {
+        unsafe{CloseHandle(handle);}
+        return Err("Этот ID уже обслуживается другим экземпляром EloneAl Remote. Закройте второй Host и повторите подключение.".into())
+    }
+    Ok(ProfileOwner(handle as isize))
+}
+
+/// The installed component is opt-in and deliberately does not own the
+/// portable session's DPAPI keys or any remote-control capability.
+// Windows SCM/sc.exe and UAC ShellExecute can block independently of Relay.
+// NEVER run them as synchronous Tauri commands on the operator's UI path.
+#[tauri::command]
+async fn installed_service_status()->Result<bool,String>{
+    tauri::async_runtime::spawn_blocking(installed_service::installed)
+        .await.map_err(|_|"Не удалось выполнить проверку системной службы".to_owned())?
+}
+// Wait for elevation on a worker; retire the portable image only once the
+// installed service is alive and the interactive user has a desktop shortcut.
+#[tauri::command]
+async fn installed_service_request(app:AppHandle)->Result<(),String>{
+    tauri::async_runtime::spawn_blocking(||{
+        installed_service::request_install()?;
+        installed_service::finish_install()
+    }).await.map_err(|_|"Не удалось завершить установку системной службы".to_owned())??;
+    // Do not launch a second GUI until this process has released the ID lock.
+    app.exit(0);
+    Ok(())
+}
+
+// The same transition is available for services installed by an older build.
+#[tauri::command]
+async fn installed_service_finish(app:AppHandle)->Result<(),String>{
+    tauri::async_runtime::spawn_blocking(installed_service::finish_install)
+        .await.map_err(|_|"Не удалось завершить перенос в Program Files".to_owned())??;
+    app.exit(0);
+    Ok(())
+}
+#[tauri::command]
+async fn installed_service_update()->Result<(),String>{
+    tauri::async_runtime::spawn_blocking(installed_service::request_upgrade)
+        .await.map_err(|_|"Не удалось запустить обновление системной службы".to_owned())?
+}
+#[tauri::command]
+async fn installed_service_uninstall()->Result<(),String>{
+    tauri::async_runtime::spawn_blocking(installed_service::request_uninstall)
+        .await.map_err(|_|"Не удалось запустить удаление системной службы".to_owned())?
+}
+#[tauri::command]
+async fn installed_service_launch(state:State<'_,ConsentState>)->Result<(),String>{
+    // Never start a second process while this one owns a live session.
+    // Scope the lock so it cannot be held across an await.
+    {
+        if state.actions.lock().map_err(|_|"Состояние сеанса недоступно")?.is_some(){
+            return Err("Сначала отключитесь от сервера в текущем окне".into())
+        }
+    }
+    tauri::async_runtime::spawn_blocking(installed_service::launch_gui)
+        .await.map_err(|_|"Не удалось запустить установленный клиент".to_owned())?
+}
+#[tauri::command]
+async fn installed_service_ready()->Result<bool,String>{
+    tauri::async_runtime::spawn_blocking(installed_service::ready)
+        .await.map_err(|_|"Не удалось проверить локальный канал службы".to_owned())?
+}
+
+
 
 // The explicit candidate package must never fall through to legacy
 // auto-registration or OS-trusted diagnostic networking.
@@ -41,7 +154,11 @@ async fn package_status()->Value{
     {tauri::async_runtime::spawn_blocking(eloneal_agent::stage7_package_status).await
         .unwrap_or_else(|_|json!({"mode":"stage7_candidate","state":"profile_unavailable","network_admitted":false}))}
     #[cfg(all(not(feature="stage7-native-candidate"), feature="product-runtime"))]
-    {json!({"mode":"product"})}
+    {json!({"mode":"product","host_only":cfg!(feature="host-only"),
+            "host_standard":cfg!(feature="host-standard"),
+            "host_configured":packaged_host_server().ok().flatten().is_some(),
+            "host_build_marker":if cfg!(feature="host-standard") {"ELONEAL_HOST_STANDARD_EDITION_V1"} else if cfg!(feature="host-only") {"ELONEAL_HOST_ONLY_EDITION_V1"} else {"operator"},
+            "installed_copy":installed_service::is_installed_image()})}
     #[cfg(all(not(feature="stage7-native-candidate"), not(feature="product-runtime")))]
     {json!({"mode":"legacy"})}
 }
@@ -49,6 +166,119 @@ async fn package_status()->Value{
 #[derive(Default)]
 struct ConsentState {
     actions: Mutex<Option<ConnectionOwner>>,
+}
+
+// Each remote E2E session owns a separate native window. The underlying
+// authenticated server connection is still shared by the single Operator.
+#[derive(Default)]
+struct SessionWindowState(Mutex<HashMap<String,SessionWindowContext>>);
+
+#[derive(Clone, serde::Serialize)]
+struct SessionWindowContext {
+    request_id: String,
+    viewer_id: String,
+    host_id: String,
+}
+
+fn session_window_label(request_id:&str)->String {
+    format!("session-{request_id}")
+}
+
+#[tauri::command]
+async fn product_session_window_open(
+    app: AppHandle,
+    state: State<'_, SessionWindowState>,
+    request_id: String,
+    viewer_id: String,
+    host_id: String,
+) -> Result<(), String> {
+    if !cfg!(feature="product-runtime") || cfg!(feature="host-only") ||
+        !valid_request_id(&request_id) || !valid_device_id(&viewer_id) ||
+        !valid_device_id(&host_id) || viewer_id == host_id {
+        return Err("Недопустимый сеанс оператора".into());
+    }
+    let label=session_window_label(&request_id);
+    let mut current=state.0.lock().map_err(|_|"Окна сеансов недоступны")?;
+    if let Some(ctx)=current.get(&request_id) {
+        if ctx.viewer_id!=viewer_id || ctx.host_id!=host_id {
+            return Err("Участники удалённого сеанса не совпадают".into());
+        }
+        drop(current);
+        if let Some(window)=app.get_webview_window(&label) {
+            let _=window.unminimize();
+            window.set_focus().map_err(|e|e.to_string())?;
+        }
+        return Ok(());
+    }
+    if current.len()>=5 {
+        return Err("Одновременно допускается не более пяти удалённых сеансов".into());
+    }
+    current.insert(request_id.clone(),SessionWindowContext {
+        request_id:request_id.clone(),viewer_id,host_id:host_id.clone()
+    });
+    drop(current);
+    // This command MUST be async on Windows: constructing a second WebView2
+    // inside a synchronous Tauri command deadlocks its UI thread.
+    let result=WebviewWindowBuilder::new(
+        &app,label.clone(),WebviewUrl::App("index.html".into()))
+        .title(format!("EloneAl Remote — {host_id}"))
+        .inner_size(1280.0,800.0)
+        .min_inner_size(640.0,440.0)
+        .center()
+        .build();
+    match result {
+        Ok(window)=>{
+            let still_active=state.0.lock().map_err(|_|"Окна сеансов недоступны")?
+                .contains_key(&request_id);
+            if !still_active {
+                let _=window.close();
+                return Err("Сеанс завершился во время открытия окна".into());
+            }
+            let _=window.set_focus();
+            Ok(())
+        },
+        Err(error)=>{
+            if let Ok(mut current)=state.0.lock(){current.remove(&request_id);}
+            Err(format!("Не удалось открыть окно удалённого рабочего стола: {error}"))
+        },
+    }
+}
+
+#[tauri::command]
+fn product_session_window_context(
+    window:tauri::WebviewWindow,
+    state:State<'_,SessionWindowState>,
+)->Result<SessionWindowContext,String>{
+    let request_id=window.label().strip_prefix("session-")
+        .ok_or("Недоступно в главном окне")?;
+    if !valid_request_id(request_id){
+        return Err("Недопустимое окно удалённого сеанса".into());
+    }
+    state.0.lock().map_err(|_|"Сеанс недоступен")?
+        .get(request_id).cloned().ok_or("Сеанс уже завершён".into())
+}
+
+#[tauri::command]
+fn product_session_window_close(
+    app:AppHandle,
+    state:State<'_,SessionWindowState>,
+    request_id:String,
+)->Result<(),String>{
+    if !valid_request_id(&request_id){return Err("Недопустимый сеанс".into())}
+    let mut current=state.0.lock().map_err(|_|"Окно сеанса недоступно")?;
+    if current.remove(&request_id).is_none(){return Ok(())}
+    #[cfg(feature="product-runtime")]
+    eloneal_agent::set_clipboard_focus(&request_id,false);
+    // Clear BEFORE close: the native CloseRequested handler must not
+    // send another End for a window already retired by its own request.
+    drop(current);
+    if let Some(window)=app.get_webview_window(&session_window_label(&request_id)){
+        window.close().map_err(|e|e.to_string())?;
+    }
+    if let Some(window)=app.get_webview_window(&manager_window_label(&request_id)){
+        let _=window.close();
+    }
+    Ok(())
 }
 
 struct ConnectionOwner {
@@ -103,9 +333,9 @@ fn settings_path() -> Result<PathBuf, String> {
     let root = std::env::var_os("LOCALAPPDATA")
         .filter(|value| !value.is_empty())
         .ok_or("Не удалось найти каталог LOCALAPPDATA")?;
-    Ok(PathBuf::from(root)
-        .join("EloneAl")
-        .join("Remote")
+    let _=root;
+    Ok(eloneal_agent::host_profile::data_root()
+        .map_err(|e|e.to_string())?
         .join("desktop-settings.json"))
 }
 
@@ -142,9 +372,30 @@ fn remember_device_id(server: &str, fingerprint: &str, id: &str) -> Result<(), S
         .map_err(|e| format!("Не удалось сохранить ID устройства: {e}"))
 }
 
+// Host packages store only a server origin and a unique random namespace.
+// Device identity, certificates and passwords remain locally generated.
+fn packaged_host_server() -> Result<Option<String>, String> {
+    let profile=eloneal_agent::host_profile::read().map_err(|e|e.to_string())?;
+    if let Some(profile)=profile {
+        validate_server(&profile.server)?;
+        Ok(Some(profile.server))
+    }else{Ok(None)}
+}
+#[tauri::command]
+async fn generate_host_package(server:String)->Result<Option<String>,String>{
+    if cfg!(feature="host-only") {return Err("Host не может создавать клиентские пакеты".into())}
+    validate_server(&server)?;
+    #[cfg(feature="embedded-host-template")]
+    {host_package::export(server).await}
+    #[cfg(not(feature="embedded-host-template"))]
+    {let _=server;Err("Сборка не содержит Host-шаблон. Используйте scripts/build-support-distribution.ps1".into())}
+}
+
 #[tauri::command]
 fn load_saved_server() -> Result<Option<String>, String> {
     legacy_allowed()?;
+    if let Some(server)=packaged_host_server()? {return Ok(Some(server))}
+
     let path = settings_path()?;
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -175,6 +426,11 @@ fn remember_verified_server(server: &str) -> Result<(), String> {
 }
 
 fn command_line(kind: &str, id: &str) -> Result<String, String> {
+    // The Host edition must reject new outgoing sessions in native code,
+    // even if someone invokes Tauri commands without the visible UI.
+    if cfg!(feature="host-only") && kind=="request" {
+        return Err("Эта версия EloneAl Remote только принимает подключения".into());
+    }
     match kind {
         "request" if valid_device_id(id) => Ok(format!("request {id}")),
         "accept" | "decline" | "cancel" | "end" if valid_request_id(id) => {
@@ -211,6 +467,14 @@ fn start_consent(
 ) -> Result<(), String> {
     legacy_allowed()?;
     validate_server(&server)?;
+    if let Some(expected)=packaged_host_server()? {
+        if server!=expected {return Err("Host привязан к другому адресу сервера".into())}
+    }
+    #[cfg(feature="product-runtime")]
+    if eloneal_agent::host_profile::portable_superseded_by_installed()
+        .map_err(|e|format!("Не удалось проверить установленный Host: {e}"))? {
+        return Err("Этот ID перенесён в установленный Host. Портативная копия больше не подключается с ним; запустите версию из Program Files.".into())
+    }
     let mut active = state
         .actions
         .lock()
@@ -218,6 +482,8 @@ fn start_consent(
     if active.is_some() {
         return Err("Диагностическое соединение уже запущено".to_owned());
     }
+    #[cfg(feature="product-runtime")]
+    let profile_owner=acquire_profile_owner()?;
     let (sender, receiver) = mpsc::sync_channel::<TimedAction>(2);
     let (input_tx,input_rx)=mpsc::sync_channel::<eloneal_agent::ProductInputEvent>(128);
     let input_rx=Arc::new(Mutex::new(input_rx));
@@ -234,6 +500,9 @@ fn start_consent(
     // A single worker owns the complete authenticated consent state.
     // It never reconnects automatically after a disconnect or failure.
     thread::spawn(move || {
+        // Hold the mutex until all network and E2E session workers terminate.
+        #[cfg(feature="product-runtime")]
+        let _profile_owner=profile_owner;
         let (events_tx, events_rx) = mpsc::channel::<Value>();
         // The UI receives a wakeup event only; WebP pixel tiles are fetched
         // through bounded binary IPC, never JSON/base64 event payloads.
@@ -384,6 +653,9 @@ fn product_password_disable()->Result<(),String>{
 fn product_password_submit(
     state:State<'_,ConsentState>,request_id:String,password:String,
 )->Result<(),String>{
+    if cfg!(feature="host-only") {
+        return Err("В Host-версии нельзя подключаться по паролю к другим компьютерам".into());
+    }
     #[cfg(feature="product-runtime")]
     {
         if !valid_request_id(&request_id) || password.len()<12 ||
@@ -408,7 +680,7 @@ fn product_input(
     screen_width:u16,screen_height:u16,x:u16,y:u16,
     kind:u8,code:u16,flags:u8,value:i16,monitor_id:u16,
 )->Result<(),String>{
-    if !cfg!(feature="product-runtime") || !valid_request_id(&request_id){
+    if !cfg!(feature="product-runtime") || cfg!(feature="host-only") || !valid_request_id(&request_id){
         return Err("Remote input unavailable".into());
     }
     if screen_width<2 || screen_width>3840 || screen_height<2 || screen_height>2160 ||
@@ -436,7 +708,7 @@ fn product_input(
 fn product_monitor_select(
     state:State<'_,ConsentState>,request_id:String,monitor_id:u16,
 )->Result<(),String>{
-    if !cfg!(feature="product-runtime") || !valid_request_id(&request_id){
+    if !cfg!(feature="product-runtime") || cfg!(feature="host-only") || !valid_request_id(&request_id){
         return Err("Выбор монитора недоступен".into())
     }
     let active=state.actions.lock().map_err(|_|"Соединение недоступно")?;
@@ -453,12 +725,191 @@ fn product_monitor_select(
     }).map_err(|_|"Очередь смены монитора занята".into())
 }
 
+// File-manager window is a sibling of the remote viewer, never a new E2E
+// session or a separate Relay connection. Closing it does NOT end consent.
+fn manager_window_label(request:&str)->String{format!("manager-{request}")}
+
+#[tauri::command]
+async fn product_file_manager_window_open(
+    app:AppHandle,
+    sessions:State<'_,SessionWindowState>,
+    state:State<'_,ConsentState>,
+    request_id:String,
+)->Result<(),String>{
+    if !cfg!(feature="product-runtime") || cfg!(feature="host-only") ||
+       !valid_request_id(&request_id){
+        return Err("Файловый менеджер доступен только оператору".into())
+    }
+    let ctx=sessions.0.lock().map_err(|_|"Окна сеансов недоступны")?
+        .get(&request_id).cloned().ok_or("Сеанс уже завершён")?;
+    {
+        let active=state.actions.lock().map_err(|_|"Сеанс недоступен")?;
+        let owner=active.as_ref().ok_or("Нет активного подключения")?;
+        if !owner.control.live(&request_id,Instant::now()) ||
+           owner.control.paired_remaining_ms(&request_id)==0 {
+            return Err("Сеанс больше не разрешён".into())
+        }
+    }
+    let label=manager_window_label(&request_id);
+    if let Some(window)=app.get_webview_window(&label){
+        let _=window.unminimize();
+        return window.set_focus().map_err(|e|e.to_string())
+    }
+    let window=WebviewWindowBuilder::new(
+        &app,label.clone(),WebviewUrl::App("index.html".into()))
+        .title(format!("EloneAl Remote — Файлы · {}",ctx.host_id))
+        .inner_size(1150.0,720.0).min_inner_size(720.0,480.0)
+        .center().build().map_err(|e|e.to_string())?;
+    if !sessions.0.lock().map_err(|_|"Окна сеансов недоступны")?
+        .contains_key(&request_id){
+        let _=window.close();
+        return Err("Сеанс завершился во время открытия менеджера".into())
+    }
+    let _=window.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+fn product_file_manager_window_context(
+    window:tauri::WebviewWindow,
+    sessions:State<'_,SessionWindowState>,
+)->Result<SessionWindowContext,String>{
+    let request=window.label().strip_prefix("manager-")
+        .ok_or("Контекст доступен только окну файлового менеджера")?;
+    if !valid_request_id(request){return Err("Недопустимый сеанс".into())}
+    sessions.0.lock().map_err(|_|"Сеанс недоступен")?
+        .get(request).cloned().ok_or("Сеанс уже завершён".into())
+}
+
+fn manager_sender(state:&ConsentState,request:&str)
+    ->Result<SyncSender<eloneal_agent::ProductFileWork>,String>{
+    if !valid_request_id(request){return Err("Недопустимый запрос".into())}
+    let active=state.actions.lock().map_err(|_|"Сеанс недоступен")?;
+    let owner=active.as_ref().ok_or("Нет активного подключения")?;
+    if !owner.control.live(request,Instant::now()) ||
+        owner.control.paired_remaining_ms(request)==0{
+        return Err("Нет разрешённого E2E-сеанса".into())
+    }
+    Ok(owner.files.clone())
+}
+
+// Filesystem access must originate from the exact per-session manager
+// webview, not an arbitrary Tauri window supplying a different request ID.
+fn active_manager_request(window:&tauri::WebviewWindow,
+    sessions:&SessionWindowState,state:&ConsentState)->Result<String,String>{
+    let request=window.label().strip_prefix("manager-")
+        .ok_or("Недопустимый источник файловой операции")?;
+    if !valid_request_id(request){
+        return Err("Недопустимое окно файлового менеджера".into())
+    }
+    if !sessions.0.lock().map_err(|_|"Окна сеансов недоступны")?
+        .contains_key(request){
+        return Err("Сеанс уже завершён".into())
+    }
+    let _=manager_sender(state,request)?;
+    Ok(request.to_string())
+}
+#[tauri::command]
+async fn product_manager_local_list(
+    window:tauri::WebviewWindow,
+    sessions:State<'_,SessionWindowState>,
+    state:State<'_,ConsentState>,
+    path:String,offset:Option<u32>,
+)->Result<Value,String>{
+    if !cfg!(feature="product-runtime") || cfg!(feature="host-only"){
+        return Err("Локальный файловый менеджер недоступен".into())
+    }
+    active_manager_request(&window,&sessions,&state)?;
+    tauri::async_runtime::spawn_blocking(move||
+        eloneal_agent::product_file_manager::browse_page(&path,
+            offset.unwrap_or(0).min(1_000_000) as usize))
+        .await.map_err(|_|"Не удалось прочитать локальный каталог".to_owned())?
+}
+
+#[tauri::command]
+async fn product_manager_local_edit(
+    window:tauri::WebviewWindow,
+    sessions:State<'_,SessionWindowState>,
+    state:State<'_,ConsentState>,
+    op:String,path:String,new_name:Option<String>,
+)->Result<Value,String>{
+    if !cfg!(feature="product-runtime") || cfg!(feature="host-only"){
+        return Err("Локальные файловые операции недоступны".into())
+    }
+    active_manager_request(&window,&sessions,&state)?;
+    tauri::async_runtime::spawn_blocking(move||
+        eloneal_agent::product_file_manager::mutate(&op,&path,new_name.as_deref()))
+        .await.map_err(|_|"Локальная файловая операция завершилась с ошибкой".to_owned())?
+}
+
+#[tauri::command]
+fn product_manager_remote(
+    window:tauri::WebviewWindow,
+    sessions:State<'_,SessionWindowState>,
+    state:State<'_,ConsentState>,request_id:String,serial:u64,
+    op:String,path:String,new_name:Option<String>,offset:Option<u32>,
+)->Result<(),String>{
+    if !cfg!(feature="product-runtime") || cfg!(feature="host-only") || serial==0 ||
+       !matches!(op.as_str(),"list"|"mkdir"|"rename"|"remove"){
+        return Err("Недопустимая команда файлового менеджера".into())
+    }
+    if active_manager_request(&window,&sessions,&state)?!=request_id{
+        return Err("Операция направлена другому сеансу".into())
+    }
+    let sender=manager_sender(&state,&request_id)?;
+    sender.try_send(eloneal_agent::ProductFileWork::ManagerRequest{
+        request_id,serial,command:json!({"op":op,"path":path,
+            "new_name":new_name,"offset":offset.unwrap_or(0).min(1_000_000)})
+    }).map_err(|_|"Очередь файлового менеджера занята".into())
+}
+#[tauri::command]
+fn product_manager_upload(
+    window:tauri::WebviewWindow,
+    sessions:State<'_,SessionWindowState>,
+    state:State<'_,ConsentState>,request_id:String,
+    path:String,destination:String,
+)->Result<(),String>{
+    if !cfg!(feature="product-runtime") || cfg!(feature="host-only") ||
+       destination.len()>4096 || destination.contains('\0') ||
+       !PathBuf::from(&destination).is_absolute(){
+        return Err("Недопустимый каталог на удалённом компьютере".into())
+    }
+    if active_manager_request(&window,&sessions,&state)?!=request_id{
+        return Err("Операция направлена другому сеансу".into())
+    }
+    let source=eloneal_agent::product_file_manager::source_file(&path)?;
+    manager_sender(&state,&request_id)?.try_send(
+        eloneal_agent::ProductFileWork::ManagerUpload{
+            request_id,path:source,destination
+        }).map_err(|_|"Очередь отправки файлов занята".into())
+}
+#[tauri::command]
+fn product_manager_download(
+    window:tauri::WebviewWindow,
+    sessions:State<'_,SessionWindowState>,
+    state:State<'_,ConsentState>,request_id:String,serial:u64,
+    path:String,destination:String,
+)->Result<(),String>{
+    if !cfg!(feature="product-runtime") || cfg!(feature="host-only") || serial==0 ||
+       path.len()>4096 || !PathBuf::from(&path).is_absolute() {
+        return Err("Недопустимый файл на удалённом компьютере".into())
+    }
+    if active_manager_request(&window,&sessions,&state)?!=request_id{
+        return Err("Операция направлена другому сеансу".into())
+    }
+    let folder=eloneal_agent::product_file_manager::directory(&destination)?;
+    manager_sender(&state,&request_id)?.try_send(
+        eloneal_agent::ProductFileWork::ManagerDownload{
+            request_id,serial,path,destination:folder.to_string_lossy().to_string()
+        }).map_err(|_|"Очередь загрузки файлов занята".into())
+}
+
 #[tauri::command]
 async fn product_file_pick(
     state:State<'_,ConsentState>,request_id:String,
 )->Result<(),String>{
-    if !cfg!(feature="product-runtime") || !valid_request_id(&request_id){
-        return Err("Передача файлов недоступна".into());
+    if !cfg!(feature="product-runtime") || cfg!(feature="host-only") || !valid_request_id(&request_id){
+        return Err("Отправка файлов из Host-версии недоступна".into());
     }
     let (sender,control)={
         let active=state.actions.lock().map_err(|_|"Сеанс недоступен")?;
@@ -506,8 +957,8 @@ fn product_file_decide(
 fn product_file_drop(
     state:State<'_,ConsentState>,request_id:String,paths:Vec<String>,
 )->Result<usize,String>{
-    if !cfg!(feature="product-runtime") || !valid_request_id(&request_id){
-        return Err("Перетаскивание файлов недоступно".into())
+    if !cfg!(feature="product-runtime") || cfg!(feature="host-only") || !valid_request_id(&request_id){
+        return Err("Перетаскивание файлов из Host-версии недоступно".into())
     }
     if paths.is_empty() || paths.len()>16{
         return Err("Перетащите от 1 до 16 файлов за один раз".into())
@@ -570,21 +1021,69 @@ fn authorization_status(state:State<'_,ConsentState>,request_id:String)->Result<
 pub fn run() {
     let builder=tauri::Builder::default()
         .manage(ConsentState::default())
+        .manage(SessionWindowState::default())
         .manage(product_screen::FrameStore::default())
         .on_window_event(|window,event| {
-            if matches!(event,tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
+            if let Some(request)=window.label().strip_prefix("session-"){
+                // Only the foreground session may exchange local OS clipboard
+                // text. Focusing one viewer never authorizes other sessions.
+                if let tauri::WindowEvent::Focused(focused)=event {
+                    #[cfg(feature="product-runtime")]
+                    eloneal_agent::set_clipboard_focus(request,*focused);
+                }
+                if let tauri::WindowEvent::CloseRequested{api,..}=event {
+                    let state=window.state::<SessionWindowState>();
+                    if let Ok(current)=state.0.lock(){
+                        if let Some(ctx)=current.get(request){
+                            // Close only this exact session, never another
+                            // viewer window or the server link.
+                            api.prevent_close();
+                            let _=window.app_handle().emit_to(
+                                "main","er-session-window-close-requested",
+                                json!({"request_id":ctx.request_id}));
+                        }
+                    };
+                } else if matches!(event,tauri::WindowEvent::Destroyed) {
+                    #[cfg(feature="product-runtime")]
+                    eloneal_agent::set_clipboard_focus(request,false);
+                    // Unexpected OS/WebView teardown must not leave a ghost
+                    // session slot that cannot be reopened from the Operator.
+                    let state=window.state::<SessionWindowState>();
+                    let retired=state.0.lock().ok()
+                        .and_then(|mut current|current.remove(request));
+                    if let Some(ctx)=retired {
+                        let _=window.app_handle().emit_to(
+                            "main","er-session-window-close-requested",
+                            json!({"request_id":ctx.request_id}));
+                    }
+                }
+                return;
+            }
+            if window.label()=="main" &&
+               matches!(event,tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
                 #[cfg(feature="stage7-native-candidate")]
                 window.state::<stage7_candidate::Stage7State>().stop();
                 let state=window.state::<ConsentState>();
-                if let Ok(active)=state.actions.lock() {
-                    if let Some(owner)=active.as_ref() { owner.control.stop(); }
-                };
+                if let Ok(active)=state.actions.lock(){
+                    if let Some(owner)=active.as_ref(){owner.control.stop();}
+                }
+                if matches!(event,tauri::WindowEvent::CloseRequested { .. }){
+                    // The main window owns the process; never leave an orphan
+                    // viewer running after the operator closes the application.
+                    window.app_handle().exit(0);
+                }
             }
         });
     #[cfg(feature="stage7-native-candidate")]
     let builder=builder.manage(stage7_candidate::Stage7State::default())
         .invoke_handler(tauri::generate_handler![
             package_status, prepare_identity, load_saved_server, start_consent,
+        product_session_window_open, product_session_window_context, product_session_window_close,
+        installed_service_status, installed_service_request, installed_service_finish, installed_service_update, installed_service_uninstall, installed_service_launch, installed_service_ready,
+        product_file_manager_window_open,product_file_manager_window_context,
+        product_manager_local_list,product_manager_local_edit,product_manager_remote,
+        product_manager_upload,product_manager_download,
+            generate_host_package, address_book::book_list, address_book::book_add, address_book::book_edit,
             consent_action, authorization_status, product_input,product_monitor_select,
             product_file_pick, product_file_decide, product_file_drop,
             product_file_cancel,
@@ -598,6 +1097,12 @@ pub fn run() {
     #[cfg(not(feature="stage7-native-candidate"))]
     let builder=builder.invoke_handler(tauri::generate_handler![
         package_status, prepare_identity, load_saved_server, start_consent,
+        product_session_window_open, product_session_window_context, product_session_window_close,
+        installed_service_status, installed_service_request, installed_service_finish, installed_service_update, installed_service_uninstall, installed_service_launch, installed_service_ready,
+        product_file_manager_window_open,product_file_manager_window_context,
+        product_manager_local_list,product_manager_local_edit,product_manager_remote,
+        product_manager_upload,product_manager_download,
+        generate_host_package, address_book::book_list, address_book::book_add, address_book::book_edit,
         consent_action, authorization_status, product_input,product_monitor_select, product_file_pick,
         product_file_decide, product_file_drop, product_file_cancel,
         product_password_status,product_password_set,product_password_disable,
@@ -659,11 +1164,22 @@ mod tests {
     }
 
     #[test]
+    fn host_package_origin_is_not_a_credential() {
+        assert!(validate_server("https://remote.example.com:43871").is_ok());
+        assert!(validate_server("https://user:pass@remote.example.com:43871").is_err());
+        assert!(validate_server("http://remote.example.com:43871").is_err());
+    }
+
+    #[test]
     fn only_exact_local_actions_are_exposed() {
-        assert_eq!(
-            command_line("request", "241420740").unwrap(),
-            "request 241420740"
-        );
+        if cfg!(feature="host-only") {
+            assert!(command_line("request", "241420740").is_err());
+        } else {
+            assert_eq!(
+                command_line("request", "241420740").unwrap(),
+                "request 241420740"
+            );
+        }
         assert!(command_line("request", "041420740").is_err());
         assert!(command_line("request", "241420740\nquit").is_err());
         assert!(command_line("accept", &"a".repeat(64)).is_ok());

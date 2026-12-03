@@ -1137,6 +1137,7 @@ version = "0.1.0-alpha.9"
 dependencies = [
  "eloneal-agent",
  "rfd",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",

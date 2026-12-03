@@ -668,10 +668,10 @@ mod tests {
 
     #[test]
     fn independent_origin_is_derived_not_redirected() {
-        let url = independent_url("https://remote.example.com:43871").unwrap();
-        assert_eq!(url.as_str(), "https://authority.remote.example.com:43872/v1/deployment");
+        let url = independent_url("https://elalrd.example:43871").unwrap();
+        assert_eq!(url.as_str(), "https://authority.elalrd.example:43872/v1/deployment");
         assert!(independent_url("https://127.0.0.1:43871").is_err());
-        assert!(independent_url("https://user@remote.example.com:43871").is_err());
+        assert!(independent_url("https://user@elalrd.example:43871").is_err());
     }
 
     #[test]

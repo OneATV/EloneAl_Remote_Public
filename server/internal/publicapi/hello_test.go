@@ -8,7 +8,7 @@ import (
 )
 
 func TestHelloIsNonOperational(t *testing.T) {
-	handler := NewHandler("remote.example.org", "0.1.0-alpha.3")
+	handler := NewHandler("elalrd.example.org", "0.1.0-alpha.3")
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/hello", nil))
 	if response.Code != http.StatusOK {
@@ -21,13 +21,13 @@ func TestHelloIsNonOperational(t *testing.T) {
 	if payload.RemoteAccessEnabled || payload.RegistrationEnabled {
 		t.Fatal("public TLS surface must not enable registration or remote access")
 	}
-	if payload.ServerIdentity != "remote.example.org" || payload.Version != "0.1.0-alpha.3" {
+	if payload.ServerIdentity != "elalrd.example.org" || payload.Version != "0.1.0-alpha.3" {
 		t.Fatalf("unexpected response: %+v", payload)
 	}
 }
 
 func TestNoPublicRegistrationOrSession(t *testing.T) {
-	handler := NewHandler("remote.example.org", "dev")
+	handler := NewHandler("elalrd.example.org", "dev")
 	for _, path := range []string{"/v1/devices/challenge", "/v1/devices/register", "/session/join", "/healthz", "/readyz"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, nil))

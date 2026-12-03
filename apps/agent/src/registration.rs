@@ -120,15 +120,26 @@ pub fn register(address: &str) -> Result<RegisteredDevice> {
     }
     let message = transcript(&challenge, &hostname, &pk)?;
     let signature = URL_SAFE_NO_PAD.encode(key.sign(message.as_bytes()).as_ref());
+    // Only purpose-made support ZIPs have a seven-day ID.
+    // Normal operator, standalone Host-only and Host Standard registrations
+    // use the original permanent-ID request shape (no "temporary" key).
+    // Host-only controls access rights independently of ID lifetime.
+    let is_temporary_host = cfg!(feature = "host-isolation")
+        && !cfg!(feature = "host-standard")
+        && crate::host_profile::read()?.is_some();
+    let mut registration_body = json!({
+        "challenge_id": challenge.challenge_id,
+        "public_key": pk,
+        "signature": signature,
+    });
+    if is_temporary_host {
+        registration_body["temporary"] = json!(true);
+    }
     let (status, reply): (_, Registration) = post(
         &client,
         url,
         "/v1/devices/register",
-        json!({
-            "challenge_id": challenge.challenge_id,
-            "public_key": pk,
-            "signature": signature,
-        }),
+        registration_body,
     )?;
     validate_registration(status, &reply)?;
     Ok(RegisteredDevice {

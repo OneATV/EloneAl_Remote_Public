@@ -26,7 +26,7 @@ input:focus{border-color:#947bff;box-shadow:0 0 0 2px #947bff22}input:disabled{o
 .server-ident{display:flex;min-width:0;flex-direction:column;gap:7px;flex:1}
 .server-origin{font-size:13px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .server-status{display:flex;align-items:center;gap:7px;color:#97a2bd;font-size:11px}.connect-button{flex-shrink:0}
-.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.card{padding:18px;min-width:0}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.cards.host-cards{grid-template-columns:minmax(0,1fr)}.card{padding:18px;min-width:0}
 .card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .card h2,.request-card h2,.session-card h2,.settings-panel h2{font-size:17px;font-weight:700;margin:9px 0 12px;letter-spacing:-.3px}
 .ready-mark{font-size:10px;color:#80cdb1;white-space:nowrap}
@@ -74,3 +74,50 @@ footer{text-align:center;color:#69748b;font-size:10px;padding:12px 16px}
 .copy-id{padding:7px 10px;font-size:11px}
 .target-problem{font-size:11px;color:#ffb7ba;line-height:1.4;margin:6px 0 0}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+
+/* Recent computers and favorites for the full Windows operator. */
+.computer-book{margin-top:14px;background:#161b29;border:1px solid #32384d;border-radius:14px;padding:17px 18px}
+.computer-book-header{display:flex;justify-content:space-between;align-items:start;gap:15px}
+.computer-book-header h2{font-size:19px;font-weight:750;margin:8px 0 0}
+.computer-book-search{flex:0 1 230px;min-width:160px}
+.computer-book-search input{padding:9px 12px;font-size:12px}
+.computer-book-tabs{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:12px 0 10px;margin:0 0 12px;border-bottom:1px solid #37394d}
+.computer-book-tabs button{background:transparent;border-radius:7px;color:#aeb7cf;font-size:12px;font-weight:600;padding:9px 11px}
+.computer-book-tabs button:hover,.computer-book-tabs button.selected{background:#33314a;color:#f1eaff}
+.computer-book-tabs span{font-size:10px;opacity:.65;margin-left:5px}
+.computer-book-message{font-size:12px;color:#dfd3ff;margin:10px 0}
+.computer-book-empty{border:1px dashed #3e455a;border-radius:10px;color:#a9b5cd;padding:22px 16px;font-size:12px;line-height:1.55;text-align:center}
+.computer-book-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:12px}
+.computer-book-card{background:#202536;border:1px solid #343a50;border-radius:12px;overflow:hidden;min-width:0}
+.computer-card-open{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:130px;width:100%;border-radius:0;color:white;padding:15px 12px;background:linear-gradient(140deg,#675b9d,#41466d);text-align:center;white-space:normal;overflow-wrap:anywhere}
+.computer-card-open:hover:not(:disabled){filter:brightness(1.13)}
+.computer-card-open strong{font-size:13px;line-height:1.4;font-weight:680}
+.computer-card-symbol{font-size:33px;line-height:1;opacity:.9}
+.computer-card-id{font-variant-numeric:tabular-nums;letter-spacing:.8px;font-size:13px}
+.computer-book-color-1 .computer-card-open{background:linear-gradient(145deg,#4e7f91,#3e5b77)}
+.computer-book-color-2 .computer-card-open{background:linear-gradient(145deg,#8067a4,#62517c)}
+.computer-book-color-3 .computer-card-open{background:linear-gradient(145deg,#637e6c,#465d65)}
+.computer-book-color-4 .computer-card-open{background:linear-gradient(145deg,#9a7280,#64516e)}
+.computer-card-bottom{padding:11px 12px}
+.computer-card-date{font-size:10px;color:#9da9c2;min-height:30px;line-height:1.5}
+.computer-card-actions{display:flex;align-items:center;gap:5px;border-top:1px solid #3a3f55;padding-top:8px;margin-top:3px}
+.computer-card-actions button{font-size:10px;border-radius:6px;padding:7px 6px;color:#e2e6f4;background:#31384b;font-weight:600;white-space:normal}
+.computer-card-actions button:first-child{font-size:17px;line-height:1;color:#f0d38a;min-width:31px}
+.computer-card-actions .computer-card-delete{color:#f4b9bf}
+.computer-card-rename{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.computer-card-rename input{font-size:12px;grid-column:1/-1;padding:8px 10px}
+.computer-card-rename button{font-size:11px;padding:8px 9px}
+@media(max-width:690px){
+  .computer-book{padding:14px}
+  .computer-book-header{flex-direction:column}
+  .computer-book-search{width:100%;flex:auto;min-width:0}
+  .computer-book-grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+}
+
+/* Host Standard: full-size familiar two-column application without operator controls. */
+.host-standard-card{display:flex;flex-direction:column}
+.host-standard-card .muted{margin:10px 0;line-height:1.6}
+.host-standard-card .wide{margin-top:auto}
+.host-standard-status{display:flex;align-items:center;gap:9px;background:#1f2c34;border:1px solid #35524f;border-radius:10px;padding:12px;margin-top:8px;color:#acd9cd;font-size:12px}
+.host-standard-status .dot{width:9px;height:9px}

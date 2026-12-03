@@ -14,6 +14,7 @@ import (
 )
 
 var ErrRevoked = errors.New("device identity revoked")
+var ErrExpired = errors.New("temporary device ID expired")
 
 type Store struct {
 	DB *sql.DB
@@ -60,12 +61,34 @@ func (s *Store) Register(ctx context.Context, key []byte) (string, bool, error) 
 	return "", false, errors.New("could not reserve a unique device ID")
 }
 
+// RegisterTemporary reserves a Host ID expiring 24 hours after first enrollment.
+// The expiry is stored at initial registration; previously issued IDs keep
+// their existing expiration date and repeat registrations do not extend it.
+// Repeating the same identity does not prolong its validity.
+func (s *Store) RegisterTemporary(ctx context.Context, key []byte) (string, bool, error) {
+    if len(key)!=32 || s==nil || s.DB==nil {return "",false,errors.New("invalid temporary identity")}
+    if id,found,err:=s.existing(ctx,key);err!=nil || found {return id,false,err}
+    for i:=0;i<32;i++ {
+        id,err:=deviceid.Generate()
+        if err!=nil{return "",false,err}
+        _,err=s.DB.ExecContext(ctx,
+            "INSERT INTO quick_devices (public_device_id, identity_public_key, expires_at) VALUES (?, ?, UTC_TIMESTAMP(6) + INTERVAL 24 HOUR)",id,key)
+        if err==nil{return id,true,nil}
+        var sqlError *mysql.MySQLError
+        if !errors.As(err,&sqlError)||sqlError.Number!=1062 {
+            return "",false,fmt.Errorf("reserve temporary ID: %w",err)
+        }
+        if prev,found,lookupErr:=s.existing(ctx,key);lookupErr!=nil||found{return prev,false,lookupErr}
+    }
+    return "",false,errors.New("could not reserve temporary device ID")
+}
+
 func (s *Store) existing(ctx context.Context, key []byte) (string, bool, error) {
-	var id, status string
-	err := s.DB.QueryRowContext(ctx,
-		"SELECT public_device_id, status FROM quick_devices WHERE identity_public_key = ?",
-		key,
-	).Scan(&id, &status)
+    var id, status string
+    var expired bool
+    err:=s.DB.QueryRowContext(ctx,
+        "SELECT public_device_id, status, (expires_at IS NOT NULL AND expires_at <= UTC_TIMESTAMP(6)) FROM quick_devices WHERE identity_public_key = ?",key,
+    ).Scan(&id,&status,&expired)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -75,6 +98,7 @@ func (s *Store) existing(ctx context.Context, key []byte) (string, bool, error) 
 	if status != "active" {
 		return "", false, ErrRevoked
 	}
+    if expired {return "",false,ErrExpired}
 	return id, true, nil
 }
 

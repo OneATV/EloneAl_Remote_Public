@@ -30,7 +30,10 @@ var (
 )
 
 type Registry interface {
-	Register(context.Context, []byte) (id string, created bool, err error)
+    Register(context.Context, []byte) (id string, created bool, err error)
+}
+type TemporaryRegistry interface {
+    RegisterTemporary(context.Context, []byte) (id string, created bool, err error)
 }
 
 type challenge struct {
@@ -136,6 +139,10 @@ func Message(serverID, challengeID, nonce, publicKey string) []byte {
 }
 
 func (s *Service) Complete(ctx context.Context, id string, publicKey, signature []byte) (string, bool, error) {
+    return s.CompleteWithTemporary(ctx,id,publicKey,signature,false)
+}
+
+func (s *Service) CompleteWithTemporary(ctx context.Context, id string, publicKey, signature []byte, temporary bool) (string, bool, error) {
 	// Consume first. A replay or invalid signature cannot reuse the challenge.
 	s.mu.Lock()
 	item, ok := s.pending[id]
@@ -156,5 +163,10 @@ func (s *Service) Complete(ctx context.Context, id string, publicKey, signature 
 	if !ed25519.Verify(ed25519.PublicKey(publicKey), message, signature) {
 		return "", false, ErrInvalidProof
 	}
-	return s.registry.Register(ctx, publicKey)
+    if temporary {
+        temp,ok:=s.registry.(TemporaryRegistry)
+        if !ok{return "",false,errors.New("temporary ID registration unavailable")}
+        return temp.RegisterTemporary(ctx,publicKey)
+    }
+    return s.registry.Register(ctx,publicKey)
 }

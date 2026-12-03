@@ -22,6 +22,21 @@ func NewLimitedEnrollmentStore(store *Store, maxDevices int) *LimitedEnrollmentS
 	return &LimitedEnrollmentStore{store: store, maxDevices: maxDevices}
 }
 
+func (s *LimitedEnrollmentStore) RegisterTemporary(ctx context.Context, key []byte) (string, bool, error) {
+    if s==nil||s.store==nil||s.store.DB==nil||s.maxDevices<1||len(key)!=32 {
+        return "",false,errors.New("invalid private enrollment configuration")
+    }
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    return limitedRegister(ctx,key,s.maxDevices,s.store.existing,
+        func(ctx context.Context)(int,error){
+            var count int
+            err:=s.store.DB.QueryRowContext(ctx,"SELECT COUNT(*) FROM quick_devices").Scan(&count)
+            if err!=nil{return 0,fmt.Errorf("count quick devices: %w",err)}
+            return count,nil
+        },s.store.RegisterTemporary)
+}
+
 func (s *LimitedEnrollmentStore) Register(ctx context.Context, key []byte) (string, bool, error) {
 	if s == nil || s.store == nil || s.store.DB == nil || s.maxDevices < 1 || len(key) != 32 {
 		return "", false, errors.New("invalid private enrollment configuration")

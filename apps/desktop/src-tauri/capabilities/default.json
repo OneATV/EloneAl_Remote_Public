@@ -3,11 +3,14 @@
   "identifier": "default",
   "description": "Local Windows desktop pilot: only native commands and consent event listener.",
   "windows": [
-    "main"
+    "main",
+    "session-*",
+    "manager-*"
   ],
   "permissions": [
     "core:default",
     "core:event:allow-listen",
+    "core:event:allow-emit-to",
     "core:event:allow-unlisten"
   ]
 }

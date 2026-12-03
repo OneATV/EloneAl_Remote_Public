@@ -63,6 +63,9 @@ func newProductConsentPilot(lookup ActiveLookup, knownLimit, sessionLimit int) (
     hub,err:=relaybuffer.NewSessionHub(sessionLimit)
     if err!=nil{return nil,err}
     p:=newConsentPilotWithKnownLimit(lookup,knownLimit)
+    // Product callers may operate several distinct Hosts concurrently.
+    // Diagnostic cohorts retain their single-session routing policy.
+    p.engine.EnableMultiViewer()
     inputHub,err:=relaybuffer.NewSessionHub(sessionLimit)
     if err!=nil{return nil,err}
     p.productHub=hub

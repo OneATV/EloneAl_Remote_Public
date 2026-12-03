@@ -23,6 +23,7 @@ const (
 	rateLimit   = 3
 	maxDevices  = 1024
 	maxRequests = 1024
+	maxViewerSessions = 5 // product Operator only; Hosts remain exclusive
 )
 
 type State string
@@ -79,6 +80,7 @@ type Engine struct {
 	live     map[string]*Connection
 	requests map[string]*entry
 	quotas   map[string]quota
+	multiViewer bool // enabled ONLY for the product runtime
 }
 
 func New() *Engine {
@@ -88,6 +90,15 @@ func New() *Engine {
 		requests: make(map[string]*entry),
 		quotas:   make(map[string]quota),
 	}
+}
+
+// EnableMultiViewer permits an already-connected product Operator to start
+// up to five independent outgoing sessions. Default diagnostic behavior
+// retains its original one-active-request-per-device invariant.
+func (e *Engine) EnableMultiViewer() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.multiViewer = true
 }
 
 // Open must follow successful admission and proof of possession.
@@ -233,7 +244,9 @@ func (e *Engine) Create(from *Connection, targetID string) (Request, error) {
 		}
 		q.start = now
 	}
-	if q.count >= rateLimit {
+	limit:=rateLimit
+	if e.multiViewer {limit=8} // five live Hosts plus bounded retries per minute
+	if q.count >= limit {
 		return Request{}, ErrRate
 	}
 	q.count++
@@ -242,10 +255,24 @@ func (e *Engine) Create(from *Connection, targetID string) (Request, error) {
 	if !deviceid.Valid(targetID) || to == nil || to == from {
 		return Request{}, ErrUnavailable
 	}
+	viewerSessions := 0
 	for _, r := range e.requests {
-		if (r.request.State == Pending || r.request.State == Accepted) && (r.from == from || r.to == from || r.from == to || r.to == to) {
+		if r.request.State != Pending && r.request.State != Accepted {continue}
+		// No Host can accept another controller while a pending/active session
+		// exists. A device currently acting as Host cannot initiate another
+		// request. A product viewer may own several accepted outgoing sessions.
+		if r.to == to || r.from == to || r.to == from {
 			return Request{}, ErrBusy
 		}
+		if r.from == from {
+			if !e.multiViewer || r.request.State == Pending {
+				return Request{}, ErrBusy
+			}
+			viewerSessions++
+		}
+	}
+	if viewerSessions >= maxViewerSessions {
+		return Request{}, ErrBusy
 	}
 	if len(e.requests) >= maxRequests {
 		return Request{}, ErrCapacity

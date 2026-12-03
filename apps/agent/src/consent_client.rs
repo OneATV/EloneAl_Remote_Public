@@ -18,6 +18,9 @@ use std::{
 #[cfg(feature = "product-session")]
 #[path = "consent_client/product_session.rs"]
 mod product_session;
+#[cfg(feature = "product-session")]
+#[path = "consent_client/session_router.rs"]
+mod session_router;
 
 #[cfg(feature = "stage7-native-candidate")]
 #[path = "consent_client/stage7_control.rs"]
@@ -139,6 +142,10 @@ pub struct ProductInputEvent {
 #[derive(Debug)]
 pub enum ProductFileWork {
     Send { request_id:String, path:std::path::PathBuf },
+    /// E2E Windows directory and file-management request from the Operator.
+    ManagerRequest { request_id:String, serial:u64, command:serde_json::Value },
+    ManagerUpload { request_id:String, path:std::path::PathBuf, destination:String },
+    ManagerDownload { request_id:String, serial:u64, path:String, destination:String },
     Decision { request_id:String, id:u64, accept:bool },
     /// User aborts this exact in-flight transfer without ending the E2E session.
     Cancel { request_id:String, id:u64, direction:String },
@@ -474,8 +481,9 @@ impl IntentGate {
 
 #[derive(Default)]
 struct LocalState {
+    multi_viewer: bool, // product GUI only; diagnostic pilot retains exclusivity
     prompt: Option<Prompt>,
-    active: Option<(Event, Instant)>,
+    active: HashMap<String,(Event, Instant)>,
     retired: HashMap<String, Instant>,
     terminal: HashMap<String, (Event, Instant)>,
     cursor: String,
@@ -485,9 +493,11 @@ impl LocalState {
     fn allows(&self, action: &Action, entered: Instant, now: Instant, local: &str) -> bool {
         match action {
             Action::Create(target) => {
-                target != local && self.prompt.is_none() && self.active.is_none()
+                target != local && self.prompt.is_none() &&
+                    !self.active.values().any(|(e,_)|e.target_id==local) &&
+                    (if self.multi_viewer {self.active.len()<5}else{self.active.is_empty()})
             }
-            Action::End(id) => self.active.as_ref().is_some_and(|(event, shown)| {
+            Action::End(id) => self.active.get(id).is_some_and(|(event, shown)| {
                 event.request_id == *id
                     && entered >= *shown
                     && (event.requester_id == local || event.target_id == local)
@@ -537,14 +547,17 @@ impl LocalState {
         }
         for event in ack.terminal {
             if event.state == State::Accepted {
-                if let Some((active, _)) = &self.active {
+                if let Some((active, _)) = self.active.get(&event.request_id) {
                     if active != &event {
                         return Err(fatal("active diagnostic state changed"));
                     }
                 } else if self.terminal.contains_key(&event.request_id) {
                     return Err(fatal("ended diagnostic state was replayed as accepted"));
                 } else {
-                    self.active = Some((event.clone(), now));
+                    if self.active.len()>=5 {
+                        return Err(fatal("too many concurrent product sessions"));
+                    }
+                    self.active.insert(event.request_id.clone(),(event.clone(), now));
                     self.retired.insert(event.request_id.clone(), until);
                     newly_reported.push(event.clone());
                     if console {
@@ -555,25 +568,16 @@ impl LocalState {
                 continue;
             }
             if event.state == State::Ended {
-                if let Some((active, _)) = &self.active {
-                    // The server includes recent terminal history in each
-                    // paginated ACK. A previously ended, unrelated request
-                    // must not terminate the CURRENT accepted session.
-                    // Still fail closed if the same request ID changes peers.
-                    if active.request_id == event.request_id {
-                        if active.requester_id != event.requester_id
-                            || active.target_id != event.target_id
-                        {
-                            return Err(fatal("active diagnostic participant mismatch"));
-                        }
-                        self.active = None;
+                if let Some((active, _)) = self.active.get(&event.request_id) {
+                    // A replayed historical End may retire only its own
+                    // request, never any other accepted E2E session.
+                    if active.requester_id != event.requester_id ||
+                       active.target_id != event.target_id {
+                        return Err(fatal("active diagnostic participant mismatch"));
                     }
+                    self.active.remove(&event.request_id);
                 }
-            } else if self
-                .active
-                .as_ref()
-                .is_some_and(|(active, _)| active.request_id == event.request_id)
-            {
+            } else if self.active.contains_key(&event.request_id) {
                 return Err(fatal("active diagnostic state changed unexpectedly"));
             }
             if let Some((previous, _)) = self.terminal.get(&event.request_id) {
@@ -826,12 +830,33 @@ fn exchange(
     let mut host_password_worker:Option<thread::ScopedJoinHandle<'_,()>>=None;
     #[cfg(feature="product-session")]
     let mut viewer_password_worker:Option<thread::ScopedJoinHandle<'_,()>>=None;
-    let mut state = LocalState::default();
+    let mut state=LocalState {multi_viewer:cfg!(feature="product-session"),
+        ..LocalState::default()};
     let mut intent = IntentGate::default();
-    let mut probe: Option<AuthorizationProbe<'_>> = None;
+    let mut probes:HashMap<String,AuthorizationProbe<'_>>=HashMap::new();
+    #[cfg(feature="product-session")]
+    let routes=Arc::new(session_router::Routes::default());
+    #[cfg(feature="product-session")]
+    let router_shutdown=Arc::new(AtomicBool::new(false));
+    #[cfg(feature="product-session")]
+    let _router_guard=session_router::Shutdown(router_shutdown.clone());
+    #[cfg(feature="product-session")]
+    if let (Some(rx),Some(control),Some(events))=(input_events,control,events){
+        let rx=rx.clone();
+        let routes=routes.clone();
+        let shutdown=router_shutdown.clone();
+        scope.spawn(move ||routes.input_loop(&rx,&shutdown,stop,control,events));
+    }
+    #[cfg(feature="product-session")]
+    if let (Some(rx),Some(control),Some(events))=(file_events,control,events){
+        let rx=rx.clone();
+        let routes=routes.clone();
+        let shutdown=router_shutdown.clone();
+        scope.spawn(move ||routes.file_loop(&rx,&shutdown,stop,control,events));
+    }
     for seq in 1..=u64::MAX {
         if wait(stop, TICK) {
-            if let Some(p) = &probe {
+            for p in probes.values(){
                 p.control.withdraw(&p.request);
                 p.cancelled.store(true, Ordering::Release);
             }
@@ -841,18 +866,18 @@ fn exchange(
         let mut action = Action::Poll(state.cursor.clone());
         match input.try_recv() {
             Err(TryRecvError::Disconnected) => {
-                if let Some(p) = &probe {
+                for p in probes.values(){
                     p.control.withdraw(&p.request);
-                p.cancelled.store(true, Ordering::Release);
+                    p.cancelled.store(true, Ordering::Release);
                 }
                 let _ = socket.close(None);
                 return Ok(());
             }
             Ok((command, entered)) => match parse_action(&command) {
                 Some(Action::Quit) => {
-                    if let Some(p) = &probe {
+                    for p in probes.values(){
                         p.control.withdraw(&p.request);
-                p.cancelled.store(true, Ordering::Release);
+                        p.cancelled.store(true, Ordering::Release);
                     }
                     let _ = socket.close(None);
                     return Ok(());
@@ -876,8 +901,13 @@ fn exchange(
             },
             Err(TryRecvError::Empty) => {}
         }
-        if probe.as_ref().is_some_and(|p| p.worker.is_finished()) {
-            probe = None;
+        let finished:Vec<String>=probes.iter()
+            .filter(|(_,p)|p.worker.is_finished())
+            .map(|(request,_)|request.clone()).collect();
+        for request in finished {
+            probes.remove(&request);
+            #[cfg(feature="product-session")]
+            routes.unregister(&request);
         }
         #[cfg(feature="product-session")]
         {
@@ -893,10 +923,12 @@ fn exchange(
                 }
             }
         }
-        if !matches!(action, Action::Poll(_)) {
-            if let Some(p) = &probe {
+        // Ending ONE request must not retire another E2E session.
+        // Creating another request never withdraws existing grants.
+        if let Action::End(ref request)=action {
+            if let Some(p)=probes.get(request){
                 p.control.withdraw(&p.request);
-                p.cancelled.store(true, Ordering::Release);
+                p.cancelled.store(true,Ordering::Release);
             }
         }
         intent.before_send(&action);
@@ -971,11 +1003,9 @@ fn exchange(
                 accepted_deadline = Some(intent.consume_accepted(event, Instant::now())?);
             } else {
                 intent.observe_terminal(event);
-                if let Some(p) = &probe {
-                    if p.request == event.request_id {
-                        p.control.withdraw(&p.request);
-                p.cancelled.store(true, Ordering::Release);
-                    }
+                if let Some(p)=probes.get(&event.request_id){
+                    p.control.withdraw(&p.request);
+                    p.cancelled.store(true,Ordering::Release);
                 }
                 if let Some(control) = control {
                     control.withdraw(&event.request_id);
@@ -1004,23 +1034,42 @@ fn exchange(
                 if event.state == State::Accepted {
                     if let (Some(trusted), Some(deadline), Some(control)) = (trusted, accepted_deadline.take(), control) {
                         if !control.live(&event.request_id,Instant::now()) { continue; }
-                        // Do not queue more work while an earlier bounded
-                        // probe is winding down. Diagnostic consent remains
-                        // independent; no session permission can be retained.
-                        if probe.as_ref().is_some_and(|p| p.worker.is_finished()) {
-                            probe = None;
-                        }
-                        if probe.is_none() {
-                            let cancelled = Arc::new(AtomicBool::new(false));
-                            let cancel = cancelled.clone();
-                            let request = event.request_id.clone();
-                            let worker = scope.spawn(move || {
-                                probe_authorization(trusted,event,deadline,&cancel,stop,control,events,origin,frames,input_events,file_events);
-                            });
-                            probe = Some(AuthorizationProbe { control, cancelled, request, worker });
-                        } else {
-                            let _ = events.send(json!({"type":"authorization_probe",
-                                "request_id":event.request_id,"ok":false,"error":"previous probe still retiring"}));
+                        // Each E2E session has its own Authority worker and
+                        // exact request-ID keyed input/file receivers.
+                        if !probes.contains_key(&event.request_id) && probes.len()<5 {
+                            let cancelled=Arc::new(AtomicBool::new(false));
+                            let cancel=cancelled.clone();
+                            let request=event.request_id.clone();
+                            #[cfg(feature="product-session")]
+                            {
+                                if let Some((session_input,session_files))=routes.register(&request){
+                                    let worker=scope.spawn(move || {
+                                        probe_authorization(trusted,event,deadline,&cancel,stop,
+                                            control,events,origin,frames,Some(&session_input),Some(&session_files));
+                                    });
+                                    probes.insert(request.clone(),AuthorizationProbe{
+                                        control,cancelled,request,worker
+                                    });
+                                }else{
+                                    let _=events.send(json!({"type":"product_session",
+                                        "request_id":request,"ok":false,
+                                        "message":"session routing capacity exhausted"}));
+                                }
+                            }
+                            #[cfg(not(feature="product-session"))]
+                            {
+                                let worker=scope.spawn(move || {
+                                    probe_authorization(trusted,event,deadline,&cancel,stop,
+                                        control,events,origin,frames,input_events,file_events);
+                                });
+                                probes.insert(request.clone(),AuthorizationProbe{
+                                    control,cancelled,request,worker
+                                });
+                            }
+                        }else{
+                            let _=events.send(json!({"type":"authorization_probe",
+                                "request_id":event.request_id,"ok":false,
+                                "error":"concurrent session limit reached"}));
                         }
                     }
                 }
@@ -1423,7 +1472,7 @@ mod session_tests {
                 .observe_with_reporting(reply(accepted.clone()), now, now, user, false)
                 .unwrap();
             assert_eq!(first, vec![accepted.clone()]);
-            assert!(state.active.is_some());
+            assert!(!state.active.is_empty());
             assert!(state.allows(&Action::End(accepted.request_id.clone()), now, now, user));
             assert!(!state.allows(&Action::End("a".repeat(64)), now, now, user));
             assert!(!state.allows(&Action::Create("123456789".into()), now, now, user));
@@ -1436,7 +1485,7 @@ mod session_tests {
                 .observe_with_reporting(reply(ended.clone()), now, now, user, false)
                 .unwrap();
             assert_eq!(ended_events, vec![ended.clone()]);
-            assert!(state.active.is_none());
+            assert!(state.active.is_empty());
             assert!(!state.allows(&Action::End(accepted.request_id.clone()), now, now, user));
             assert!(state.allows(&Action::Create("123456789".into()), now, now, user));
             let again = state

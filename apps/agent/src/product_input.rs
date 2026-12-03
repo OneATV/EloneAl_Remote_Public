@@ -13,17 +13,37 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use crate::identity::tls_desktop::InputCommand;
 use crate::product_monitors::{self,MonitorDetails};
 
+// Mirror the Windows KVM input representation used by MeshAgent.
+// MAPVK_VSC_TO_VK_EX=3 retains left/right modifier distinctions and the
+// E0 prefix. Unmapped scan codes keep the existing scancode fallback.
+#[link(name="user32")]
+unsafe extern "system"{
+    fn MapVirtualKeyW(code:u32,map_type:u32)->u32;
+}
+const MAPVK_VSC_TO_VK_EX:u32=3;
+
 fn mouse(flags:u32,dx:i32,dy:i32,data:u32)->INPUT{
     INPUT{r#type:INPUT_MOUSE,Anonymous:INPUT_0{mi:MOUSEINPUT{
         dx,dy,mouseData:data,dwFlags:flags,time:0,dwExtraInfo:0
     }}}
 }
 fn key(scan:u16,up:bool,extended:bool)->INPUT{
-    let mut flags=KEYEVENTF_SCANCODE;
+    let mut flags=0;
     if up {flags|=KEYEVENTF_KEYUP;}
     if extended {flags|=KEYEVENTF_EXTENDEDKEY;}
+    let vsc=u32::from(scan)|if extended{0xe000}else{0};
+    let vk=unsafe{MapVirtualKeyW(vsc,MAPVK_VSC_TO_VK_EX)};
+    // Most Windows GUI apps and hypervisor consoles consume VK + scan
+    // events. Preserve the old physical-key path when Windows cannot map
+    // a scan code, rather than inventing a virtual key.
+    let virtual_key=if (1..=0xff).contains(&vk){
+        vk as u16
+    }else{
+        flags|=KEYEVENTF_SCANCODE;
+        0
+    };
     INPUT{r#type:INPUT_KEYBOARD,Anonymous:INPUT_0{ki:KEYBDINPUT{
-        wVk:0,wScan:scan,dwFlags:flags,time:0,dwExtraInfo:0
+        wVk:virtual_key,wScan:scan,dwFlags:flags,time:0,dwExtraInfo:0
     }}}
 }
 fn send(inputs:&[INPUT])->Result<(),String>{
@@ -31,7 +51,8 @@ fn send(inputs:&[INPUT])->Result<(),String>{
     let injected=unsafe {SendInput(inputs.len() as u32,inputs.as_ptr(),
         std::mem::size_of::<INPUT>() as i32)};
     if injected!=inputs.len() as u32 {
-        return Err("Windows rejected remote input (desktop/UIPI restrictions)".into());
+        let code=unsafe{windows_sys::Win32::Foundation::GetLastError()};
+        return Err(format!("Windows SendInput: принято {injected}/{} событий, ошибка Win32 {code}; возможны ограничения прав/UIPI или перехват ввода",inputs.len()));
     }
     Ok(())
 }
@@ -69,15 +90,16 @@ impl Injector {
                 let Some(flags)=button_flags(c.code,c.flags==1) else{
                     return Err("unsupported mouse button".into());
                 };
-                send(&[mouse(movement,dx,dy,0),
-                    mouse(flags,0,0,0)])?;
+                // One atomic MOVE+BUTTON event, as in MeshAgent. VMware
+                // may capture input at the low-level hook during a transition;
+                // never separate button transition from its target location.
+                send(&[mouse(movement|flags,dx,dy,0)])?;
                 self.buttons[(c.code-1) as usize]=c.flags==1;
                 Ok(())
             },
             3|4=>{
                 let flags=if c.kind==3{MOUSEEVENTF_WHEEL}else{MOUSEEVENTF_HWHEEL};
-                send(&[mouse(movement,dx,dy,0),
-                    mouse(flags,0,0,i32::from(c.value) as u32)])
+                send(&[mouse(movement|flags,dx,dy,i32::from(c.value) as u32)])
             },
             5=>{
                 let down=c.flags&1==1;

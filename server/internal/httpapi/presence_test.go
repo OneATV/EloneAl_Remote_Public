@@ -53,7 +53,7 @@ func TestPresenceLocalOnlyAndStatus(t *testing.T) {
 		t.Fatal("invented timestamps")
 	}
 	for _, modify := range []func(*http.Request){
-		func(r *http.Request) { r.RemoteAddr = "10.20.30.145:1234" },
+		func(r *http.Request) { r.RemoteAddr = "192.168.56.21:1234" },
 		func(r *http.Request) { r.Host = "other.example:8080" },
 		func(r *http.Request) { r.Header.Set("Origin", "http://other.example") },
 	} {

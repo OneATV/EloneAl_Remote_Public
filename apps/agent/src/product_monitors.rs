@@ -35,6 +35,24 @@ pub(crate) struct MonitorDetails{
 pub(crate) struct MonitorCatalog{
     pub selected:u16,
     pub screens:Vec<MonitorDetails>,
+    // Windows lock state is observational; the portable Host cannot inject
+    // input into Winlogon. Unknown is not silently reported as unlocked.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub session_locked:Option<bool>,
+    // True when the installed SYSTEM broker sees Winlogon, including UAC
+    // on an otherwise unlocked Windows console session.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub secure_desktop:Option<bool>,
+    // Non-sensitive operational state of the installed SYSTEM broker.
+    // Useful when service liveness is green but secure KVM is unavailable.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub secure_desktop_status:Option<String>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub secure_capture_status:Option<String>,
+    // Optional Host-only diagnostic from the E2E input worker. Informational;
+    // never a permission grant, and never forwarded through Relay plaintext.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub input_status:Option<String>,
 }
 /// Read the actual Windows display orientation. Portrait dimensions alone
 /// are not evidence of a rotated DXGI texture (e.g. a native portrait panel).
@@ -107,7 +125,13 @@ pub(crate) fn catalog(selected:u16)->Result<MonitorCatalog,String>{
     let screens=enumerate()?;
     let selected=if screens.iter().any(|item|item.id==selected){selected}
         else{screens.iter().find(|item|item.primary).map_or(screens[0].id,|m|m.id)};
-    Ok(MonitorCatalog{selected,screens})
+    let (broker,capture)=crate::secure_input::diagnostics();
+    Ok(MonitorCatalog{selected,screens,
+        session_locked:crate::session_lock::is_locked(),
+        secure_desktop:Some(crate::secure_input::winlogon_active()),
+        secure_desktop_status:Some(broker.to_owned()),
+        secure_capture_status:Some(capture.to_owned()),
+        input_status:None})
 }
 /// Normalized MOUSEEVENTF_ABSOLUTE coordinates for the entire Windows virtual
 /// desktop, not only primary display. Screen dimensions may be downscaled by

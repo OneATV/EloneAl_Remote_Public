@@ -46,7 +46,7 @@ func NewAutoTLSProvisioning(issuer *TLSCertificateIssuer, deployment [32]byte, d
 	p.active = func(ctx context.Context, id string, reg [32]byte) bool {
 		var status string
 		var key []byte
-		err := db.QueryRowContext(ctx, "SELECT status, identity_public_key FROM quick_devices WHERE public_device_id = ?", id).Scan(&status, &key)
+		err := db.QueryRowContext(ctx, "SELECT status, identity_public_key FROM quick_devices WHERE public_device_id = ? AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(6))", id).Scan(&status, &key)
 		return err == nil && status == "active" && bytes.Equal(key, reg[:])
 	}
 	p.bind = func(ctx context.Context, id string, reg [32]byte, issue func([]byte, []byte, []byte) (IssuedTLSCertificate, error)) (IssuedTLSCertificate, error) {
@@ -57,7 +57,7 @@ func NewAutoTLSProvisioning(issuer *TLSCertificateIssuer, deployment [32]byte, d
 		defer tx.Rollback()
 		var status string
 		var key []byte
-		err = tx.QueryRowContext(ctx, "SELECT status, identity_public_key FROM quick_devices WHERE public_device_id = ? FOR UPDATE", id).Scan(&status, &key)
+		err = tx.QueryRowContext(ctx, "SELECT status, identity_public_key FROM quick_devices WHERE public_device_id = ? AND (expires_at IS NULL OR expires_at > UTC_TIMESTAMP(6)) FOR UPDATE", id).Scan(&status, &key)
 		if err != nil || status != "active" || !bytes.Equal(key, reg[:]) {
 			return IssuedTLSCertificate{}, ErrTLSProvisioning
 		}

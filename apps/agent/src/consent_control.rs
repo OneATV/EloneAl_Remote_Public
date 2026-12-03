@@ -1,7 +1,7 @@
 //! Connection-owned local withdrawal independent of routing IPC and I/O.
 //! No remote capability. All positive observations require a live owner.
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::{atomic::{AtomicBool, Ordering}, Mutex},
     time::{Duration, Instant},
 };
@@ -18,8 +18,8 @@ const MAX_WITHDRAWN: usize = 1024;
 struct Local {
     deadline: Option<Instant>,
     withdrawn: HashSet<String>,
-    in_flight: Option<String>,
-    paired: Option<(String, Instant)>,
+    in_flight: HashSet<String>,
+    paired: HashMap<String, Instant>,
     #[cfg(feature = "stage7-native-candidate")]
     legacy_started: bool,
 }
@@ -46,7 +46,7 @@ impl ConsentControl {
         // Serialize owner retirement with admission, never with network I/O.
         let mut local = self.local.lock().unwrap_or_else(|e|e.into_inner());
         self.stopped.store(true, Ordering::Release);
-        local.paired=None;
+        local.paired.clear();
     }
 
     pub fn withdraw(&self, request: &str) {
@@ -56,11 +56,11 @@ impl ConsentControl {
             Ok(mut local) => {
                 if local.withdrawn.len() >= MAX_WITHDRAWN {
                     self.latch_stopped();
-                    local.paired=None;
+                    local.paired.clear();
                     return;
                 }
                 local.withdrawn.insert(request.to_owned());
-                if local.paired.as_ref().is_some_and(|(id,_)|id==request){local.paired=None;}
+                local.paired.remove(request);
             }
             Err(_) => self.latch_stopped(),
         }
@@ -85,7 +85,7 @@ impl ConsentControl {
         {
             if self.stage7.blocks_legacy() {
                 self.latch_stopped();
-                local.paired=None;
+                local.paired.clear();
                 return false;
             }
             local.legacy_started=true;
@@ -96,14 +96,14 @@ impl ConsentControl {
     fn refresh_locked(&self, local:&mut Local, sent:Instant, now:Instant)->bool {
         let Some(deadline) = sent.checked_add(TRANSPORT_FRESHNESS) else {
             self.latch_stopped();
-            local.paired=None;
+            local.paired.clear();
             return false;
         };
         if self.stopped() || now < sent || now >= deadline ||
             local.deadline.is_some_and(|old| now >= old)
         {
             self.latch_stopped();
-            local.paired=None;
+            local.paired.clear();
             return false;
         }
         local.deadline = Some(deadline);
@@ -113,7 +113,7 @@ impl ConsentControl {
     fn live_locked(&self,local:&mut Local,request:&str,now:Instant)->bool{
         if local.deadline.is_none_or(|d|now>=d){
             self.latch_stopped();
-            local.paired=None;
+            local.paired.clear();
         }
         !self.stopped()&&!local.withdrawn.contains(request)
     }
@@ -135,16 +135,23 @@ impl ConsentControl {
             return None;
         };
         let now=Instant::now();
-        if !self.live_locked(&mut local,request,now)||local.in_flight.is_some()||
+        if !self.live_locked(&mut local,request,now)||
+            local.in_flight.contains(request)||
             setup.is_some_and(|d|now>=d){return None;}
         #[cfg(feature = "stage7-native-candidate")]
         {
             if self.stage7.blocks_legacy() { return None; }
             local.legacy_started = true;
         }
-        local.in_flight=Some(request.to_owned());
-        // Conservative: no current paired display during a blocking renewal.
-        local.paired=None;
+        local.in_flight.insert(request.to_owned());
+        // A *previously admitted* Authority lease remains valid until its
+        // actual deadline during a blocking network renewal. Removing it
+        // here made the operator's native input gate transiently return
+        // "Remote control is no longer authorized" on every renewal.
+        // This does NOT extend the lease or grant an unpaired request:
+        // paired_remaining_ms() still checks the old lease expiry and
+        // transport freshness; withdrawal/Stop clear it immediately.
+        // finish() replaces it only after successful Authority validation.
         Some(Admission{owner:self,request:request.to_owned(),finished:false})
     }
 
@@ -154,8 +161,7 @@ impl ConsentControl {
         let Ok(mut local)=self.local.lock() else {return 0;};
         let now=Instant::now();
         if !self.live_locked(&mut local,request,now){return 0;}
-        let Some((id,lease))=local.paired.as_ref() else{return 0;};
-        if id!=request{return 0;}
+        let Some(lease)=local.paired.get(request) else{return 0;};
         let deadline=(*lease).min(local.deadline.unwrap_or(now));
         deadline.saturating_duration_since(now).as_millis() as u64
     }
@@ -173,15 +179,18 @@ impl Admission<'_>{
             return false;
         };
         let now=Instant::now();
-        let admitted=local.in_flight.as_deref()==Some(self.request.as_str());
-        local.in_flight=None;
+        let admitted=local.in_flight.remove(&self.request);
         self.finished=true;
         let live=admitted&&ok&&self.owner.live_locked(&mut local,&self.request,now)&&
             setup.is_none_or(|d|now<d)&&lease.is_none_or(|d|now<d);
         if live {
-            local.paired=lease.map(|d|(self.request.clone(),d));
+            if let Some(deadline)=lease {
+                local.paired.insert(self.request.clone(),deadline);
+            } else {
+                local.paired.remove(&self.request);
+            }
         } else {
-            local.paired=None;
+            local.paired.remove(&self.request);
         }
         live
     }
@@ -191,8 +200,8 @@ impl Drop for Admission<'_>{
         if !self.finished{
             self.owner.withdraw(&self.request);
             if let Ok(mut local)=self.owner.local.lock(){
-                local.in_flight=None;
-                local.paired=None;
+                local.in_flight.remove(&self.request);
+                local.paired.remove(&self.request);
             }
         }
     }
@@ -236,6 +245,48 @@ mod tests {
         c.stop();
         assert_eq!(c.paired_remaining_ms("b"),0);
         assert!(c.begin("b",None).is_none());
+    }
+
+    #[test]
+    fn renewal_keeps_existing_unexpired_lease_until_authority_responds() {
+        let c=ConsentControl::default();
+        let now=Instant::now();
+        assert!(c.refresh(now,now));
+        let admitted=c.begin("request-a",None).unwrap();
+        assert!(admitted.finish(true,Some(now+Duration::from_secs(5)),None));
+        assert!(c.paired_remaining_ms("request-a")>0);
+
+        // A second Authority HTTP request is in flight: input retains ONLY
+        // the previously approved, still-unexpired lease.
+        let renewal=c.begin("request-a",None).unwrap();
+        assert!(c.begin("request-a",None).is_none());
+        assert!(c.paired_remaining_ms("request-a")>0);
+        assert!(c.paired_remaining_ms("request-b")==0);
+
+        let next=Instant::now()+Duration::from_secs(5);
+        assert!(renewal.finish(true,Some(next),None));
+        assert!(c.paired_remaining_ms("request-a")>0);
+    }
+
+    #[test]
+    fn renewal_failure_and_explicit_withdrawal_remove_lease_immediately() {
+        let c=ConsentControl::default();
+        let now=Instant::now();
+        assert!(c.refresh(now,now));
+        let first=c.begin("request-a",None).unwrap();
+        assert!(first.finish(true,Some(now+Duration::from_secs(5)),None));
+        let renewal=c.begin("request-a",None).unwrap();
+        assert!(c.paired_remaining_ms("request-a")>0);
+        assert!(!renewal.finish(false,Some(now+Duration::from_secs(5)),None));
+        assert_eq!(c.paired_remaining_ms("request-a"),0);
+
+        let another=c.begin("request-a",None).unwrap();
+        assert!(another.finish(true,Some(Instant::now()+Duration::from_secs(5)),None));
+        let in_flight=c.begin("request-a",None).unwrap();
+        c.withdraw("request-a");
+        assert_eq!(c.paired_remaining_ms("request-a"),0);
+        assert!(!in_flight.finish(true,Some(Instant::now()+Duration::from_secs(5)),None));
+        assert_eq!(c.paired_remaining_ms("request-a"),0);
     }
 
     #[test]

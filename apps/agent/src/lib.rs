@@ -6,6 +6,8 @@ pub mod consent_control;
 #[cfg(windows)]
 pub mod identity;
 #[cfg(windows)]
+pub mod host_profile;
+#[cfg(windows)]
 pub mod link;
 #[cfg(windows)]
 pub use link::{ProductScreenTile,ProductInputEvent,ProductFileWork};
@@ -13,6 +15,9 @@ pub use link::{ProductScreenTile,ProductInputEvent,ProductFileWork};
 pub use link::ProductPasswordAttempt;
 #[cfg(windows)]
 pub mod registration;
+// Cursor composition works in the normal Host and installed Winlogon helper.
+#[cfg(windows)]
+pub mod cursor_overlay;
 
 // Native Windows DXGI desktop tile capture and lossless WebP encoder.
 // Kept native-private: only a granted, cancellable session owner may drive it.
@@ -20,14 +25,30 @@ pub mod registration;
 mod product_media;
 #[cfg(all(windows,feature="product-media"))]
 mod product_monitors;
+// Read-only Windows session lock status; no privileges or login input.
+#[cfg(all(windows,feature="product-media"))]
+mod session_lock;
+#[cfg(all(windows,feature="product-session"))]
+mod secure_input;
 #[cfg(all(windows, feature="product-session"))]
 mod product_input;
 #[cfg(all(windows, feature="product-session"))]
 mod product_clipboard;
 #[cfg(all(windows,feature="product-session"))]
 mod product_files;
+#[cfg(windows)]
+pub mod product_file_manager;
 #[cfg(all(windows,feature="product-session"))]
 pub mod product_password;
+
+// Called only by the owning Operator's native Tauri window focus events.
+// The E2E input workers independently enforce active request authorization.
+#[cfg(all(windows,feature="product-session"))]
+pub fn set_clipboard_focus(request:&str,focused:bool){
+    if request.len()==64 && request.bytes().all(|b|b.is_ascii_hexdigit()) {
+        product_clipboard::set_focused_session(request,focused);
+    }
+}
 
 #[cfg(windows)]
 pub fn run_gui_consent(

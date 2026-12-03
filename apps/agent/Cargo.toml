@@ -5,6 +5,10 @@ edition.workspace = true
 
 [features]
 default = []
+# Host-only edition stores every support package in its own local profile.
+host-isolation = []
+# Host with full-size familiar user interface; never grants outgoing control.
+host-standard = ["host-isolation"]
 # Product delta-desktop lossless WebP capture, independent of Stage 7 diagnostics.
 product-media = ["dep:webp", "dep:windows-capture"]
 # Adds a session-scoped E2E ciphertext WebSocket transport (not Stage 7).
@@ -33,7 +37,7 @@ url = "2"
 base64 = "0.22.1"
 ring = "0.17.14"
 zeroize = "1.9"
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_System_RemoteDesktop"] }
 ctrlc = "3.5"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-native-certs = "0.8"

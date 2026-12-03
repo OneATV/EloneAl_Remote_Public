@@ -1,25 +1,28 @@
 # Public source snapshot policy
 
-EloneAl Remote is developed in a separate private repository. This repository receives a **new copy of selected files**, never a fork, mirror, or a shared commit history.
+The working development repository is private. This repository receives **selected sanitized snapshots**, not a fork, mirror, or copy of private Git history.
+
+**Snapshot prepared 2026-12-03** from private development `main` at commit `82c01115cdfdc4b4b7afc60a6e6f2ea8ecab59dc`, for the Windows MVP `0.1.0-alpha.9`. The public-copy commit is independent of that commit, and this policy does **not** certify reproducible binaries.
 
 ## Included
 
-- Windows desktop and agent sources, including the Tauri icons and lockfiles.
-- Shared Rust libraries, Go server sources, current SQL migration scripts and protocol .proto definitions.
-- Generic build, deployment and Windows user instructions.
-- A development-only MySQL Compose example.
+- Windows Desktop (Full Operator, Host Standard, Host-only) and Windows agent source.
+- Host package generator scripts, relevant Rust libraries, protocol definitions and Go server components.
+- Current MySQL migration, including 24-hour temporary Host ID support.
+- Generic Windows build, self-hosting, user and security documentation.
+- Local test addresses are substituted for organization-specific IPs where needed.
 
-## Deliberately excluded
+## Excluded
 
-- Historical security reviews, laboratories, development notes and prototype scripts unrelated to the Windows MVP.
-- Organization-specific deployment configurations, real server addresses, keys, certificates, credentials and backups.
-- Source-control history from the private development repository.
-- Legacy systemd unit templates that target outdated pilot executable modes.
+- Private development repository history.
+- Organization-specific server addresses, actual credentials, private keys, cert material, backups or logs.
+- Formal/lab archives, internal review records, experimental scaffolding not needed for the Windows snapshot.
+- Legacy deployment templates that are not valid for the current product server.
 
 ## Release boundary
 
-The presence of files here is **not** a statement that a clean-room server installation, code signing or automated updates have been validated. The server installation guide marks the configuration steps that still require administrator-specific setup.
+This repository is a **source snapshot**, not a signed Windows binary release, certified security audit, auto-updater or turnkey public production deployment.
 
-The project is distributed under the standard [BSD Zero Clause License (0BSD)](LICENSE), an OSI-approved permissive open-source license. Commercial use, paid services, modification, resale and distribution are allowed without attribution requirements. Third-party components retain their own license obligations. Ownership and dependency-license checks are required before making the repository public.
+Before changing repository visibility to Public: inspect the full tree for sensitive material, confirm ownership and third-party licenses, and have the owner build from **these published sources** on their own system. Build and runtime verification have not been performed as part of this snapshot refresh.
 
-Before switching repository visibility to Public, review the complete tree for sensitive data and have the project owner perform a build using the published source. This is a preparation step, not a completed release.
+The original project code is provided under [0BSD](LICENSE), subject to the rights of its owners; third-party components keep their own licenses.

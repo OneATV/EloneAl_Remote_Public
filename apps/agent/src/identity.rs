@@ -205,12 +205,7 @@ pub(crate) fn unprotect_password_blob(input:&[u8])->Result<Zeroizing<Vec<u8>>>{
     dpapi(input,false)
 }
 fn identity_path() -> Result<PathBuf> {
-    let root = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?;
-    let root = PathBuf::from(root);
-    if !root.is_absolute() {
-        return Err("LOCALAPPDATA must be an absolute path".into());
-    }
-    Ok(root.join("EloneAl").join("Remote").join("identity.dpapi"))
+    Ok(crate::host_profile::data_root()?.join("identity.dpapi"))
 }
 
 pub(crate) fn registration_key() -> Result<Ed25519KeyPair> {
