@@ -1,40 +1,40 @@
-# EloneAl Remote — руководство пользователя Windows
+# EloneAl Remote — Windows User Guide
 
-**Версия:** `0.1.0-alpha.9`, состояние на 3 декабря 2026 года.
+**Version:** `0.1.0-alpha.9`, status as of December 3, 2026.
 
-## Редакции программы
+## Application editions
 
-- **Full Operator:** можно подключаться к чужому компьютеру, принимать входящие подключения, управлять своим списком устройств и работать с файлами.
-- **Host Standard:** полноценный привычный интерфейс, но без исходящего удалённого управления; постоянный ID.
-- **Host-only standalone:** компактный Host без возможности управлять другими ПК; постоянный ID.
-- **Temporary Host:** отдельный EXE, который специалист создаёт кнопкой в Operator. Адрес сервера встроен, ID действует **24 часа от первой регистрации**, постоянный пароль отключён, каждый сеанс требует ручного подтверждения.
+- **Full Operator:** connect to remote computers, receive incoming connections, manage your device list, and work with files.
+- **Host Standard:** familiar full application interface, but without outbound remote control; permanent ID.
+- **Host-only standalone:** compact Host that cannot control other PCs; permanent ID.
+- **Temporary Host:** a separate EXE generated using a button in Operator. The server address is embedded, the ID is valid for **24 hours from first registration**, permanent password is disabled, and every session requires manual approval.
 
-## Подключение
+## Connecting
 
-1. Запустите нужную редакцию; убедитесь, что настроен **ваш** HTTPS-сервер и устройство получило ID.
-2. Оператор вводит девятизначный ID удалённого компьютера.
-3. Удалённая сторона принимает запрос либо (в разрешённой редакции) используется установленный владельцем постоянный пароль.
-4. После установления сеанса доступны изображение, мышь, клавиатура, текстовый буфер обмена и согласованные файловые операции.
-5. По окончании завершите сеанс. При необходимости отключите постоянный пароль.
+1. Launch the appropriate edition. Confirm that **your own** HTTPS server is configured and the device has received an ID.
+2. The operator enters the remote computer's nine-digit ID.
+3. The remote party accepts the request, or an owner-configured permanent password is used where the edition allows it.
+4. Once connected, screen display, mouse, keyboard, text clipboard, and permitted file operations are available.
+5. End the session when finished. Disable the permanent password if it is no longer needed.
 
-ID предназначен для поиска устройства, а не для аутентификации. Не пересылайте секреты и чужую Windows DPAPI identity.
+The ID is a device locator, **not an authentication secret**. Never share private secrets or another user's Windows DPAPI identity.
 
-## Временный Host для помощи
+## Temporary Host for support
 
-Специалист собирает операторскую версию с генератором по [инструкции](../build/host-package.md), выбирает сервер и создаёт **один EXE**. Клиенту не нужны отдельные JSON или ZIP. Клиент запускает EXE, сообщает свой ID и вручную подтверждает каждое подключение. После истечения 24-часового срока потребуется новый Host EXE.
+A support specialist builds the Operator edition with the generator following [these instructions](../build/host-package.md), selects a server, and creates **one EXE**. The customer does not need a separate JSON file or ZIP. The customer launches the EXE, provides their ID, and manually approves each connection. After the 24-hour period expires, a new Temporary Host EXE is needed.
 
-Host разных пакетов изолируют свои пользовательские каталоги; в пакет не включаются приватные ключи или установленный пароль. Запускайте файлы только от доверенного отправителя.
+Hosts generated from different packages use isolated user directories. Private keys and existing passwords are not embedded in the package. Run EXEs only from trusted senders.
 
-## История и адресная книга
+## History and address book
 
-В Operator доступны «Последние», «Избранное» и «Адресная книга». Можно сохранить ID, задать название, закрепить запись и повторно отправить запрос соединения. Сохранение карточки **не заменяет проверку разрешения сеанса**. Пароли в адресной книге не хранятся.
+Operator includes **Recent**, **Favorites**, and **Address Book** views. You can save a device ID, name it, pin an entry, and request a new connection from its card. Saving a card **does not bypass session authorization**. The address book does not store passwords.
 
-## Права Windows и служба
+## Windows privileges and service
 
-Windows-служба в установленной конфигурации позволяет взаимодействовать с экраном входа/блокировки (проверен ввод PIN) и защищённым рабочим столом. Поддержка не означает автоматическое повышение привилегий при любом варианте запуска; поведение UAC и административных окон зависит от прав, режима службы и политики Windows. Портативный/временный Host не обладает всеми возможностями установленной службы.
+In the tested installed configuration, the Windows Service allows interaction with the sign-in/lock screen (PIN input has been tested) and the secure desktop. This does not mean every launch mode automatically gains elevated privileges. UAC and administrative-window behavior depend on permissions, service mode, and Windows policy. Portable and Temporary Hosts do not have all the installed service's capabilities.
 
-Не отключайте UAC и защитные механизмы ради подключения.
+Do not disable UAC or Windows security protections just to establish a connection.
 
-## Ограничения текущей альфы
+## Current alpha limitations
 
-Ведётся работа над устойчивостью окон и переподключений. Подписанный универсальный установщик и автоматическое обновление пока не объявлены готовыми. macOS, Android и Linux ещё не являются выпущенными вариантами Windows MVP.
+Work continues on window and reconnection stability. A signed universal installer and automatic updates have not been announced as ready. macOS, Android, and Linux are not yet released alternatives in this Windows MVP.
