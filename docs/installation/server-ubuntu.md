@@ -1,213 +1,215 @@
-# EloneAl Remote — развёртывание сервера на Ubuntu
+# EloneAl Remote — установка собственного сервера на Ubuntu
 
-**Актуализировано: 3 декабря 2026 года. Целевая публикация: `v0.1.0-alpha.9-public.1`.**
+**Разработка: 3 декабря 2026 года.** Этот документ описывает новую установку из текущей ветки `main` с добавленным bootstrap для Authority; **в опубликованном теге `v0.1.0-alpha.9-public.1` новых установочных файлов ещё нет**. Сборку и развёртывание этих изменений на чистой Ubuntu должен выполнить владелец установки: автоматически тесты, службы и CI не запускались.
 
-> **Статус: инженерная инструкция, а не установка «одной командой».**
-> В публичной копии есть рабочие исходники Relay/Authority и SQL-миграции основной базы `0001–0004`. Но пока нет полного опубликованного механизма первичной подготовки **отдельной базы `eloneal_authority`, записей допуска устройств и начальной политики Authority**. На совершенно чистой Ubuntu выполнить *все* шаги до рабочего удалённого сеанса, используя только эту документацию, пока нельзя. Этот пробел отмечен в разделе «Что ещё нужно реализовать». Не подменяйте его отключением проверок безопасности.
+> **ВАЖНО.** Команды предназначены **только для нового сервера**, где базы `eloneal_remote` и `eloneal_authority` ещё не существуют. **Не выполняйте** их на действующем `elalrd` или другом работающем экземпляре. `prepare-mysql-new.sh` намеренно откажется работать, если найдёт одну из этих баз. Никогда не выполняйте повторно `er-product-authority -mode init` для действующей установки.
 
-Документ предназначен для владельца нового развёртывания. **На существующем рабочем сервере не повторяйте инициализацию Authority, создание БД и миграции.** Если вы обновляете текущую систему, сначала сохраните резервные копии MySQL, ключей и защищённых конфигураций; заменяйте компоненты только с планом отката.
+## 1. Как устроена установка
 
-## 1. Архитектура и ограничения сети
+- **Relay:** Go/HTTPS/TLS 1.3, принимает регистрации и соединения, например `https://remote.example.com:43871`.
+- **Authority:** независимая служба Go/mTLS на **приватном IPv4**, например `10.42.0.10:43872`. Её обычный origin — `https://remote.example.com:43872`.
+- **Независимый discovery Authority:** **другое DNS-имя** `authority.remote.example.com` с **отдельным публичным сертификатом** по SNI на том же порту 43872.
+- **MySQL 8.4:** две базы, `eloneal_remote` (устройства и сертификаты) и `eloneal_authority` (состояние допуска и запросы сеансов), разные SQL-пользователи.
+- **Nginx не обязателен:** обе Go-службы сами реализуют TLS. Завершение TLS на reverse proxy без дополнительной интеграции может нарушить ожидаемое доверие и mTLS.
 
-| Сервис | Назначение | Пример |
-| --- | --- | --- |
-| Relay | Регистрация устройств, маршрутизация и пересылка трафика | `https://relay.example.com:43871` |
-| Authority | Доверие, выдача сертификатов и разрешение сеансов | `https://authority.relay.example.com:43872` |
-| MySQL 8.4 | Реестр устройств и отдельная база политики Authority | Только внутренняя сеть |
+Для типовой сетевой топологии требуется:
+1. DNS `remote.example.com` и `authority.remote.example.com`, направленные на адрес вашего сервера/маршрутизатора.
+2. Приватный IPv4-интерфейс у сервера (допустим `10.42.0.10`). Authority **не примет** `-listen 0.0.0.0:43872`, loopback `127.0.0.1` или публичный IP. Если у VPS только публичный адрес, приватный интерфейс/маршрутизацию придётся организовать отдельно.
+3. Настроенный **внешний firewall/NAT**, допускающий только необходимый трафик к Relay/Authority. Флаг `ELONEAL_ROUTER_PERIMETER_PILOT=1` лишь объявляет эту уже существующую защиту, а не включает её.
+4. Доступную публикацию HTTPS endpoint (TCP 43871 и предусмотренного политикой доступа TCP 43872). MySQL TCP 3306 и локальный диагностический порт 8080 в интернет не публикуются.
+5. Корректное время NTP/chrony на сервере.
 
-Примеры `*.example.com` и `10.42.0.10` **не являются работающими адресами**. Подставляйте *свои* DNS-имена и адреса интерфейсов, существующих в ОС.
+В примерах `remote.example.com` и `10.42.0.10` — **заглушки**, не рабочие адреса. Все команды, содержащие их, нужно адаптировать к своей инфраструктуре **до исполнения**.
 
-- **Nginx не обязателен.** Relay и Authority самостоятельно завершают TLS 1.3 в Go. Обычный HTTP reverse proxy с завершением TLS нельзя считать эквивалентной заменой: клиент использует TLS-идентичность и доверие к конкретным endpoint.
-- Для Relay переменная `ELONEAL_TLS_LISTEN_ADDR` принимает **конкретный числовой IP и порт**, а не `0.0.0.0` или DNS-имя. Наличие TLS-сертификата для публичного DNS-имени проверяется отдельно.
-- Для Authority `-listen` дополнительно требуется **приватный IPv4**. В URL Authority (заданном при `init`) должен быть тот же **порт**, что и в `-listen`. Это важно для VPS, у которого есть только публичный IP: копирование примера без организации приватного интерфейса не сработает.
-- Продуктовый Relay требует `ELONEAL_ROUTER_PERIMETER_PILOT=1`. Это **заявление оператора о реальном внешнем firewall/маршрутизаторе**, а не включение фильтрации в приложении. Нельзя устанавливать эту переменную вместо настройки сетевой безопасности.
-- Для независимого обнаружения Authority клиент использует DNS-имя вида `authority.<домен Relay>` и порт `43872`. Публичный сертификат этого имени для discovery, ключи Authority и маршрут к его HTTPS-endpoint требуют отдельной настройки.
-- Не выставляйте MySQL, локальную диагностику и интерфейсы администрирования в интернет. Не открывайте Authority произвольно: публикуйте только необходимые сервису маршруты и только после настройки доверия и сетевой политики.
+## 2. Требования и исходники
 
-## 2. Системные требования
-
-Понадобятся Ubuntu Server с `systemd`, работающими NTP/chrony, Git, Go не ниже версии из `server/go.mod` (в этой публикации — `go 1.23`), **MySQL 8.4 LTS**, доступный DNS, отдельные непривилегированные пользователи ОС и сертификаты.
-
-На новой машине можно установить общие утилиты:
+Ubuntu Server x86_64 с `systemd`, Go, Git, OpenSSL, Certbot или другой ACME-клиент, **MySQL 8.4 LTS**. Версия Go должна удовлетворять `server/go.mod`.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y ca-certificates curl git build-essential chrony openssl
+sudo apt-get install -y ca-certificates git curl openssl chrony build-essential
 go version
 chronyc tracking
+mysql --version
 ```
 
-Go и именно MySQL 8.4 LTS установите из доверенных пакетов, соответствующих вашей Ubuntu. `mysql-server` из стандартного репозитория может иметь **другую** версию. Не меняйте версию существующего сервера MySQL только ради этого примера.
-
-## 3. Получение версии и сборка
-
-Для повторения опубликованного набора фиксируйте тег, а не постоянно меняющийся `main`:
+Версии Go и MySQL установите отдельно из подходящих доверенных источников. Пакет `mysql-server` из стандартного репозитория Ubuntu может не быть MySQL 8.4. Для SQLite, MariaDB и других СУБД приведённые процедуры не предназначены.
 
 ```bash
 cd ~/source/repos
 git clone https://github.com/OneATV/EloneAl_Remote_Public.git
-cd EloneAl_Remote_Public
-git checkout v0.1.0-alpha.9-public.1
-git rev-parse HEAD
-
-cd server
+cd EloneAl_Remote_Public/server
+git rev-parse --short HEAD
 go build -trimpath \
   -ldflags "-X elonealremote/server/internal/httpapi.Version=$(cat ../VERSION)" \
   -o /tmp/er-product-relay ./cmd/er-server
 go build -trimpath -o /tmp/er-product-authority ./cmd/er-authority-bootstrap
-sha256sum /tmp/er-product-relay /tmp/er-product-authority
+go build -trimpath -o /tmp/er-selfhost-policy ./cmd/er-selfhost-policy
 ```
 
-Исходный коммит релиза: `ff5f253225f23f19dca57b42c49d1b14b1f14d68`. Для Ubuntu x86_64 опубликованы также готовые бинарники в [GitHub Releases](https://github.com/OneATV/EloneAl_Remote_Public/releases/tag/v0.1.0-alpha.9-public.1) и файл `SHA256SUMS`. Сборка из исходников не гарантирует идентичный байтовый хеш на другой машине.
+Здесь новый `er-selfhost-policy` добавлен **после** первого публичного релиза. Если команда отсутствует, у вас старая версия исходников — проверьте `main`. Сборку и результаты проверки выполняет сам администратор.
 
-На **новом** развёртывании, после выбора пути установки:
+## 3. Первоначальная подготовка MySQL — на пустом сервере
 
-```bash
-sudo install -o root -g root -m 0755 /tmp/er-product-relay /usr/local/bin/er-product-relay
-sudo install -o root -g root -m 0755 /tmp/er-product-authority /usr/local/bin/er-product-authority
-```
+В репозитории появились:
 
-Это **только размещение бинарников**, без запуска и без настройки сервера. Не выполняйте `install` поверх используемых сейчас исполняемых файлов без резервной копии.
+- `server/migrations/mysql/authority/0001_authority_schema.up.sql` — **пять таблиц** Authority, снятых со структуры рабочей MySQL 8.4, но в порядке создания FK и **без DROP, пользовательских записей и отключения ограничений**.
+- `server/scripts/prepare-mysql-new.sh` — подготовка **только новых** БД, штатных миграций `0001–0004`, пяти отдельных SQL-учётных записей и защищённых env-файлов.
 
-## 4. Основная база MySQL
-
-Для **новой, пустой** установки создайте базу устройств:
-
-```bash
-sudo mysql -e "CREATE DATABASE eloneal_remote CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
-```
-
-Затем *один раз* примените миграции по порядку из каталога `server`:
+Прочитайте скрипт и только на **новом** сервере выполните из каталога `server`:
 
 ```bash
 cd ~/source/repos/EloneAl_Remote_Public/server
-for migration in \
-  migrations/mysql/0001_foundation.up.sql \
-  migrations/mysql/0002_quick_devices.up.sql \
-  migrations/mysql/0003_quick_device_tls.up.sql \
-  migrations/mysql/0004_quick_device_expiry.up.sql
-do
-  sudo mysql eloneal_remote < "$migration" || exit 1
-done
-
-sudo mysql eloneal_remote -e \
-  "SELECT version, applied_at FROM schema_migrations ORDER BY version;"
+sudo bash scripts/prepare-mysql-new.sh
 ```
 
-**Не запускайте этот блок повторно** на уже инициализированной БД. Миграции DDL не оформлены как универсальный идемпотентный установщик. `down`-миграции на действующей системе не применяйте.
+Требуется доступ локального `root` к MySQL через `mysql`. Скрипт проверяет версию MySQL 8.4 и отсутствие обеих баз. При наличии существующей БД или конфигурации он **откажется** менять установку.
 
-Для приложения создаются отдельные SQL-пользователи с правами, соответствующими их операциям, и отдельный пользователь миграций. Пароли должны быть индивидуальными и храниться **вне Git**. Не используйте MySQL `root` в службах. Пример синтаксиса DSN драйвера Go:
+После выполнения создаются:
 
-```text
-er_relay:REPLACE_WITH_STRONG_SECRET@tcp(127.0.0.1:3306)/eloneal_remote
-```
+| Файл | Доступ | Назначение |
+| --- | --- | --- |
+| `/etc/eloneal-remote/relay.env` | root, 0600 | DSN Relay |
+| `/etc/eloneal-remote/authority.env` | root, 0600 | DSN чтения реестра, отдельного выдающего сертификаты аккаунта и SQL-политики |
+| `/etc/eloneal-remote/setup.env` | root, 0600 | DSN **отдельного офлайнового администратора первоначальной политики** |
 
-Это **шаблон**, не готовая учётная запись. Имя пользователя, секрет и реальные `GRANT` необходимо подготовить администратору. DSN продуктового Authority, в отличие от основной базы, должен ссылаться на `eloneal_authority` (см. раздел 5).
+Эти файлы **никогда** не загружаются в GitHub, не прикладываются к issue и не публикуются. Скрипт **не включает политику**, не создаёт CA и не запускает службу. Повторно его не выполняйте.
 
-**Про временные Host:** миграция `0004` добавляет `quick_devices.expires_at`. Актуальный Go-код задаёт срок **24 часа с первой регистрации** для временного Host; комментарий старой SQL-миграции про семь суток исторический и не определяет фактическую логику. Постоянные ID имеют `expires_at = NULL`.
-
-## 5. Отдельная база Authority — текущий блокирующий этап
-
-Режим `er-product-authority -mode product` требует **отдельную** SQL-базу `eloneal_authority` с собственным аккаунтом. Это не то же самое, что `eloneal_remote`, и миграции `0001–0004` её **не создают**.
-
-В текущем исходном коде `server/internal/sessionauth` при запуске проверяются, в частности:
-
-- Таблицы `eloneal_authority.session_meta`, `session_installations`, `session_requests` с точными типами, индексами и внешними ключами.
-- Совпадение `deployment_id` и `epoch`, положительная `policy_revision`, отсутствие карантина.
-- Разрешённые действующие привязки установок, отдельные права SQL-пользователя и возможность фиксировать уникальные запросы.
-
-**Публичного завершённого SQL-bootstrap с наполнением этих данных и процедурой первоначального допуска устройств пока нет.** Не создавайте таблицы «по похожему примеру», не выставляйте `epoch=1` наугад и не обходите ошибку `product Authority configuration denied`: это остановка по безопасности, а не косметическая проблема. Именно эта часть должна быть дополнена в продукте для настоящей самостоятельной установки.
-
-## 6. Первичная идентичность Authority — только для новой установки
-
-Для нового сервера создайте отдельного пользователя и родительский каталог:
+Контроль состава БД (без вывода секретов):
 
 ```bash
+sudo mysql -N -e "SELECT TABLE_SCHEMA,COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA IN ('eloneal_remote','eloneal_authority') GROUP BY TABLE_SCHEMA;"
+```
+
+Ожидаемо: `eloneal_remote` — 7 таблиц, `eloneal_authority` — 5.
+
+## 4. Создаём изолированные системные учётные записи и устанавливаем EXE
+
+```bash
+sudo groupadd --system eloneal-remote
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin \
+  --gid eloneal-remote eloneal-remote
 sudo useradd --system --home /var/lib/eloneal-authority \
   --shell /usr/sbin/nologin eloneal-authority
 sudo install -d -o eloneal-authority -g eloneal-authority \
   -m 0700 /var/lib/eloneal-authority
+
+sudo install -o root -g root -m 0755 /tmp/er-product-relay /usr/local/bin/er-product-relay
+sudo install -o root -g root -m 0755 /tmp/er-product-authority /usr/local/bin/er-product-authority
+sudo install -o root -g root -m 0755 /tmp/er-selfhost-policy /usr/local/bin/er-selfhost-policy
 ```
 
-Если пользователь уже создан, `useradd` пропустите. **Не создавайте заранее** дочерний каталог `credentials` — команда `-mode init` сама создаёт его с правами `0700` и запрещает перезапись файлов.
+Этот блок рассчитан на первое создание пользователей; для существующих пользователей соответствующие `useradd/groupadd` надо пропустить. **Не создавайте заранее** дочерний каталог `/var/lib/eloneal-authority/credentials` — его создаёт `-mode init`.
 
-После окончательного выбора DNS-имён единожды выполняется:
+## 5. TLS-сертификаты и DNS
+
+Нужны **два раздельных публичных TLS-сертификата с разными закрытыми ключами**:
+
+1. `remote.example.com` — Relay.
+2. `authority.remote.example.com` — **только для independent discovery**. У discovery-сертификата должен быть **ровно один DNS SAN**, равный этому имени; не wildcard, не сертификат сразу для нескольких DNS.
+
+Выдайте сертификаты доверенным ACME-клиентом (например, Certbot). Для HTTP-01 может требоваться порт 80; если используется DNS-01, следуйте требованиям своего DNS-провайдера. Сертификаты нельзя просто создать локальным самоподписанным CA и считать эквивалентом общедоступного доверия.
+
+Для Relay поместите защищённые копии сертификата и ключа:
+
+```bash
+sudo install -d -o root -g eloneal-remote -m 0750 /etc/eloneal-remote/tls
+sudo install -o root -g eloneal-remote -m 0640 \
+  /etc/letsencrypt/live/remote.example.com/fullchain.pem \
+  /etc/eloneal-remote/tls/fullchain.pem
+sudo install -o root -g eloneal-remote -m 0640 \
+  /etc/letsencrypt/live/remote.example.com/privkey.pem \
+  /etc/eloneal-remote/tls/privkey.pem
+```
+
+Если ACME-клиент размещает сертификаты по другим путям, измените команды. Здесь **нет автоматического обновления копий**: при продлении сертификата потребуется безопасно обновить копии и перезапустить соответствующую службу.
+
+## 6. Одноразовая инициализация собственного Authority
+
+**Важно:** в `-authority` ниже указывается **обычное имя Relay** с портом Authority. Отдельное имя `authority.remote.example.com` используется **только для независимого discovery-SNI**. Это следует из действующего клиентского протокола и серверной проверки origin.
 
 ```bash
 sudo -u eloneal-authority /usr/local/bin/er-product-authority \
   -mode init \
   -dir /var/lib/eloneal-authority/credentials \
-  -relay https://relay.example.com:43871 \
-  -authority https://authority.relay.example.com:43872
+  -relay https://remote.example.com:43871 \
+  -authority https://remote.example.com:43872
 ```
 
-Замените оба домена до выполнения. В `credentials` будут созданы `trusted-deployment.json`, `endpoint-ca-key.pk8`, `https-key.pk8` и `https-leaf.der`. Последний сертификат относится к **собственному центру доверия Authority**, а не автоматически к публичному сертификату Relay.
+Создаются закрытые ключи CA, leaf-сертификат и `trusted-deployment.json` с новым **случайным deployment ID**. На этом этапе клиентские устройства не зарегистрированы. **Никогда не повторяйте init** на существующей установке: ключи и ID deployment должны переживать обновление бинарников.
 
-**Нельзя повторять `init`** при обновлении или перезапуске: это привело бы к смене доверия и нарушению существующих регистраций. Каталог целиком включается в защищённое резервное копирование.
+Копируем только публичный JSON для обработки discovery на Relay:
 
-Для независимого HTTPS-discovery с SNI предусмотрены отдельные `discovery-cert.pem` и `discovery-key.pem` в этом каталоге: сертификат должен иметь SAN **точно** `authority.relay.example.com`, без wildcard. Пара файлов должна быть полной, защищённой и доступной пользователю Authority. Генератор/автоматическая выдача этих файлов в опубликованном серверном установщике пока не предусмотрены. Нельзя считать наличие `trusted-deployment.json` достаточным для первого подключения внешних клиентов.
+```bash
+sudo install -o root -g root -m 0644 \
+  /var/lib/eloneal-authority/credentials/trusted-deployment.json \
+  /etc/eloneal-remote/trusted-deployment.json
+```
 
-## 7. Конфигурация Relay: обязательные параметры
+Устанавливаем отдельный сертификат discovery:
 
-Исходник: `server/cmd/er-server/main.go`. В продуктовом режиме обязательны:
+```bash
+sudo install -o eloneal-authority -g eloneal-authority -m 0600 \
+  /etc/letsencrypt/live/authority.remote.example.com/fullchain.pem \
+  /var/lib/eloneal-authority/credentials/discovery-cert.pem
+sudo install -o eloneal-authority -g eloneal-authority -m 0600 \
+  /etc/letsencrypt/live/authority.remote.example.com/privkey.pem \
+  /var/lib/eloneal-authority/credentials/discovery-key.pem
+```
 
-| Переменная | Назначение |
-| --- | --- |
-| `ELONEAL_MYSQL_DSN` | DSN пользователя основной базы `eloneal_remote` |
-| `ELONEAL_SERVER_IDENTITY` | DNS-имя Relay, совпадающее с сертификатом |
-| `ELONEAL_TLS_LISTEN_ADDR` | Конкретный числовой IP:порт |
-| `ELONEAL_TLS_CERT_FILE` / `ELONEAL_TLS_KEY_FILE` | Цепочка сертификата Relay и приватный ключ |
-| `ELONEAL_PRODUCT_RELAY=1` | Включает продуктовые маршруты |
-| `ELONEAL_ROUTER_PERIMETER_PILOT=1` | Требует **реального** firewall-периметра |
+Не копируйте приватные файлы `*.pk8` на Relay или Windows-устройства. У Relay только публичный профиль `trusted-deployment.json`.
 
-Пример формата файла `/etc/eloneal-remote/relay.env`:
+## 7. Первичная политика Authority для attended-сеансов
+
+Отдельная база Authority пока **не содержит** metadata конкретного deployment. Для новой установки в `main` добавлена команда `er-selfhost-policy`.
+
+Штатный текущий `product Authority` использует `NewAttendedPolicy`: при выполнении условий TLS/сертификатов, текущих привязок устройств и согласия на подключение он не требует заранее созданного положительного `session_installations`. Это **attended/self-hosted политика**, а не утверждение о криптографически доказанной защите от клонирования устройства. Администратор **явно** выбирает этот режим только один раз при новой установке.
+
+Проверив выбранные DNS-имена, сертификаты и границы сети, выполните:
+
+```bash
+sudo bash -c '
+set -a
+. /etc/eloneal-remote/setup.env
+set +a
+exec /usr/local/bin/er-selfhost-policy \
+  -action init-attended \
+  -deployment-file /var/lib/eloneal-authority/credentials/trusted-deployment.json \
+  -epoch 1 -confirm-attended
+'
+```
+
+Скрипт читает защищённый JSON, проверяет **пустоту всех пяти таблиц** и создаёт одну запись политики с `epoch=1`, `policy_revision=1`, `quarantined=0`. Он откажется повторно настраивать существующую или частично используемую базу. **Он не изменяет существующие записи устройств, не отключает проверки сертификатов и не запускает службы.**
+
+Встроенная команда `-action status` читает политику; `-action quarantine` умеет **только выключать** допуск, с SQL-аудитом. Автоматического снятия карантина или перезапуска на старых ключах нет. Для восстановления нужен отдельный осознанный административный процесс.
+
+## 8. Окончательная конфигурация Relay
+
+`prepare-mysql-new.sh` уже поместил DSN в `/etc/eloneal-remote/relay.env`. Теперь дополните этот root-only файл своими параметрами:
 
 ```ini
-ELONEAL_MYSQL_DSN="er_relay:REPLACE_SECRET@tcp(127.0.0.1:3306)/eloneal_remote"
-ELONEAL_SERVER_IDENTITY=relay.example.com
+ELONEAL_SERVER_IDENTITY=remote.example.com
 ELONEAL_TLS_LISTEN_ADDR=10.42.0.10:43871
 ELONEAL_TLS_CERT_FILE=/etc/eloneal-remote/tls/fullchain.pem
 ELONEAL_TLS_KEY_FILE=/etc/eloneal-remote/tls/privkey.pem
 ELONEAL_PRODUCT_RELAY=1
 ELONEAL_ROUTER_PERIMETER_PILOT=1
+ELONEAL_TRUST_CONFIG_FILE=/etc/eloneal-remote/trusted-deployment.json
 ```
 
-Это **образец формата**, не готовая защищённая настройка. Файл должен быть доступен только администратору, а ключ TLS — только соответствующей службе. **Не сохраняйте образец как рабочий без замены секретов, сертификатов, IP и настройки firewall.**
+**Не создавайте второй `relay.env` вместо первого:** сохраните уже сгенерированный DSN и добавьте эти строки. Убедитесь, что приложение действительно слушает указанный IP, а внешний firewall обеспечивает perimeter. DNS должен совпадать с SAN сертификата Relay.
 
-`ELONEAL_TRUST_CONFIG_FILE` — *необязательная* опция публикации файла доверия на Relay. Нельзя просто подставлять в неё произвольный JSON: обработчик Relay проверяет совпадение обоих HTTPS origin с `ELONEAL_SERVER_IDENTITY`. Для независимого Authority с другим DNS-именем это отдельный вопрос совместимости, не универсальная настройка.
+`/etc/eloneal-remote/authority.env` уже содержит DSN отдельных аккаунтов и `ELONEAL_PRODUCT_AUTHORITY_EPOCH=1`. Для текущей версии остальные runtime-параметры передаются Authority через аргументы `-mode/-dir/-listen`.
 
-## 8. Конфигурация Authority: обязательные параметры
+## 9. Службы systemd
 
-Продуктовый Authority запускается в формате:
-
-```text
-/usr/local/bin/er-product-authority -mode product -dir /var/lib/eloneal-authority/credentials -listen 10.42.0.10:43872
-```
-
-Адрес `10.42.0.10` замените приватным IP интерфейса сервера. Нужны:
-
-| Переменная | Назначение |
-| --- | --- |
-| `ELONEAL_MYSQL_DSN` | SQL-доступ к основному реестру `eloneal_remote` |
-| `ELONEAL_TLS_PROVISIONING_DSN` | Необязательный отдельный SQL-аккаунт для выдачи/сохранения сертификатов устройств |
-| `ELONEAL_PRODUCT_AUTHORITY_DSN` | **Отдельный** аккаунт БД `eloneal_authority` |
-| `ELONEAL_PRODUCT_AUTHORITY_EPOCH` | Ожидаемая проверенная эпоха этой установки |
-
-Пара `ELONEAL_PRODUCT_AUTHORITY_DSN` и `ELONEAL_PRODUCT_AUTHORITY_EPOCH` должна быть задана **вместе**. В коде предусмотрена совместимость с более ранними `ELONEAL_CLOSED_PILOT_AUTHORITY_DSN` / `ELONEAL_CLOSED_PILOT_EPOCH`, но для новой установки предпочтительны продуктовые имена. Не используйте продуктивный MySQL-аккаунт Relay как самостоятельный аккаунт политики Authority: код отклоняет совпадение пользователей.
-
-Обычный продуктовый запуск **не заменяет** первоначальную подготовку БД/политики из раздела 5.
-
-## 9. Примеры systemd после завершения подготовки
-
-Это **шаблоны сервисов**, а не команды для запуска незавершённой установки. Перед активацией настройте SQL-аккаунты, директории, доступ к ключам и настоящие env-файлы. Службам нужны собственные непривилегированные пользователи.
-
-`/etc/systemd/system/eloneal-remote.service`:
+Пример `/etc/systemd/system/eloneal-remote.service`:
 
 ```ini
 [Unit]
-Description=EloneAl Remote product Relay
-Wants=network-online.target
-After=network-online.target
+Description=EloneAl Remote Relay
+Wants=network-online.target mysql.service
+After=network-online.target mysql.service
 
 [Service]
 Type=simple
@@ -219,18 +221,19 @@ Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-`/etc/systemd/system/eloneal-authority.service`:
+Пример `/etc/systemd/system/eloneal-authority.service`:
 
 ```ini
 [Unit]
-Description=EloneAl Remote product Authority
-Wants=network-online.target
-After=network-online.target
+Description=EloneAl Remote Authority
+Wants=network-online.target mysql.service
+After=network-online.target mysql.service
 
 [Service]
 Type=simple
@@ -242,14 +245,15 @@ Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-Для Relay создайте `eloneal-remote` как отдельного пользователя ОС, подготовьте `/etc/eloneal-remote` с правами `root` и защищённые env-файлы `0600`. Для Authority `authority.env` должен содержать параметры из раздела 8 с **реальными** SQL-учётными данными и проверенной эпохой. Конкретный способ выдачи прав на сертификаты и директории зависит от выбранной установки.
+Замените `10.42.0.10` на IP настоящего приватного интерфейса. Запускать службы до настройки DNS, TLS, firewall и базы **не надо**.
 
-Лишь **после** подготовки базы `eloneal_authority` и доверия можно применять unit-файлы:
+После завершения настройки, на **новом** сервере:
 
 ```bash
 sudo systemd-analyze verify /etc/systemd/system/eloneal-remote.service /etc/systemd/system/eloneal-authority.service
@@ -257,49 +261,30 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now eloneal-authority.service eloneal-remote.service
 ```
 
-Ни `systemd-analyze verify`, ни успешная сборка Go **не доказывают**, что схема разрешений и TLS готовы.
+Эти команды **не выполнялись автоматически** и не являются подтверждением успешной установки.
 
 ## 10. Диагностика
-
-На уже настроенном сервере:
 
 ```bash
 systemctl --no-pager status eloneal-remote.service eloneal-authority.service
 sudo journalctl -u eloneal-remote.service -n 100 --no-pager
 sudo journalctl -u eloneal-authority.service -n 100 --no-pager
 sudo ss -lntp
+curl --tlsv1.3 --fail-with-body https://remote.example.com:43871/v1/hello
+curl --tlsv1.3 --fail-with-body https://authority.remote.example.com:43872/v1/deployment
 ```
 
-Для проверки TLS Relay с доверенного клиента (подставьте реальное имя):
+Последняя команда проверяет только **публичный discovery**; запросы на Authority, связанные с устройствами/разрешением сеансов, дополнительно требуют mTLS и действующих сертификатов. В текущем коде поле `remote_access_enabled` диагностического `/v1/hello` может показывать `false` даже при включённом product-маршрутизаторе; это не единственный критерий успешного запуска.
 
-```bash
-curl --tlsv1.3 --fail-with-body https://relay.example.com:43871/v1/hello
-```
+**Типичные причины отказа:** неверный DNS SAN или просроченный сертификат; нет указанного приватного IPv4; не совпадает authority-port при init; просрочен срок действия TLS leaf; в БД Authority не создан deployment; неверный `epoch`; неправильно предоставлены SQL-grants; публичный discovery сертификат содержит более одного DNS SAN или его ключ недоступен службе.
 
-Маршрут `/v1/hello` возвращает информацию о версии и identity. **Не считайте поле `remote_access_enabled` достоверным тестом готовности всех продуктовых потоков**: в текущей реализации hello-ответа оно может оставаться `false` и в продуктовом режиме.
+## 11. Важные ограничения и дальнейшая эксплуатация
 
-| Сообщение | Что проверить |
-| --- | --- |
-| `missing ELONEAL_MYSQL_DSN or ELONEAL_SERVER_IDENTITY` | Основной DSN и DNS-identity |
-| `TLS configuration invalid` | Файлы сертификата, ключ, срок и SAN DNS-имени |
-| `product relay requires the configured firewall perimeter` | Реальное ограничение доступа и флаг режима |
-| `explicit private IPv4 listen address required` | Приватный IPv4 на интерфейсе Authority |
-| `authority origin port does not match listener` | URL, сохранённый при `init`, и порт `-listen` |
-| `certificate registry unavailable` | Миграция `0003` и SQL-права для `quick_device_tls` |
-| `product Authority configuration denied` | Отдельная БД, проверенная схема, epoch, grants, записи политики |
+1. **Эта установка — новый код после релиза alpha.9.** Потребуется выполнить сборку владельцем и пройти хотя бы одну установку на чистой Ubuntu. До такой проверки инструкция — **кандидат**, а не обещание гарантированного результата.
+2. Предложенная начальная политика — штатный **attended** режим, полагающийся на локальное согласие и действующую TLS-идентичность. Он не предоставляет управляемую историю каждой физической установки и не доказывает невозможность клонирования.
+3. MySQL-скрипт устанавливает отдельные SQL-права по используемым запросам. Для удалённой БД, TLS к MySQL, нестандартных DNS/IP и политики firewall потребуется адаптация под свою инфраструктуру.
+4. После ACME-продления **нужно обновить локальные копии** обоих публичных сертификатов и перезапустить соответствующую службу. Автоматическое продление/горячее обновление ещё не реализовано.
+5. Защищённо сохраняйте **обе MySQL-базы**, каталог `/var/lib/eloneal-authority/credentials`, root-owned env-файлы, публичный deployment-профиль и историю административных решений. Восстановление из бэкапа Authority нельзя приравнивать к обычному безопасному откату: нужна отдельная процедура согласования непрерывности доверия.
+6. **Не редактируйте наугад `session_meta`**, не повторяйте инициализацию на работающем сервере, не применяйте `mysqldump --no-data` с `DROP TABLE` как миграцию и не отключайте TLS/Authority при ошибках запуска.
 
-Не отключайте проверки TLS/Authority и не заменяйте `https` на `http` ради прохождения запуска.
-
-## 11. Что ещё нужно реализовать для полноценного self-hosting
-
-В следующей продуктовой версии должны появиться:
-
-1. **Установочный SQL для `eloneal_authority`:** точная схема, ограничения и правомерное начальное состояние, подготовка отдельных SQL-аккаунтов.
-2. **Администраторский bootstrap политики:** выпуск/привязка deployment, установка epoch и проверенных устройств, документированный способ разрешать/отзывать установки без ручного изменения таблиц.
-3. **Согласованное обнаружение Authority:** отдельный DNS/SNI/cert и воспроизводимый выпуск публичного профиля доверия при первом подключении.
-4. **Шаблоны защищённого systemd-развёртывания и настройки сетевого периметра**, соответствующие реальным разрешениям пользователя и каталогов.
-5. **Проверка установки с нуля владельцем проекта**, а затем отдельный выпуск, где это будет гарантированным поддерживаемым сценарием.
-
-До появления этих частей не следует обещать установку рабочего Relay+Authority с нуля по одним только четырём текущим миграциям. Для действующего сервера обновляйте код и конфигурацию отдельно, без переинициализации CA, ID или записей MySQL.
-
-**Ссылки:** [Windows-клиент](../user-guide/windows.md) · [Сборка Windows](../build/windows.md) · [Self-hosting](../operations/self-hosting.md) · [Политика безопасности](../../SECURITY.md).
+Ссылки: [Self-hosting](../operations/self-hosting.md), [Windows-клиент](../user-guide/windows.md), [Публичный выпуск alpha.9](https://github.com/OneATV/EloneAl_Remote_Public/releases/tag/v0.1.0-alpha.9-public.1).
