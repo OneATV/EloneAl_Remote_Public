@@ -1,62 +1,64 @@
-# Создание готового Host EXE из полной версии
+# Generating a Ready-to-Run Host EXE from Full Operator
 
-В полной операторской версии EloneAl Remote есть кнопка **«Создать Host для клиента»**. Она выдаёт **один Windows EXE**, уже настроенный для выбранного HTTPS-сервера. ZIP, README и внешний JSON-файл не требуются.
+The Full Operator edition of EloneAl Remote includes a **Create Host for Customer** button. It generates **one Windows EXE** already configured for the selected HTTPS server. No ZIP, README, or external JSON file is required.
 
-## Сборка программы оператора с генератором
+## Building Operator with the generator
 
-В PowerShell из корня репозитория:
+From the repository root in PowerShell:
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-support-distribution.ps1
 ~~~
 
-Скрипт собирает отдельный Host-only из Rust/Tauri и встраивает этот готовый EXE в полную операторскую версию. Сборочные инструменты нужны только разработчику; на компьютере оператора и клиента компилятор не требуется.
+This script builds a separate Host-only client with Rust/Tauri and embeds the resulting EXE into the Full Operator edition. Build tools are only needed on the developer's machine; operators and customers do not need a compiler.
 
-Результаты находятся в apps/desktop/src-tauri/target/release/:
-- **eloneal-operator.exe** — полная версия с работающей кнопкой генерации;
-- **eloneal-host.exe** — самостоятельная, не настроенная заранее Host-only сборка с постоянным ID.
+Results in `apps/desktop/src-tauri/target/release/`:
 
-## Работа кнопки
+- **`eloneal-operator.exe`** — Full Operator with a working Host generator button.
+- **`eloneal-host.exe`** — independent, unconfigured Host-only build with a permanent ID.
 
-1. Запустите eloneal-operator.exe.
-2. В настройках найдите **«Создать Host для клиента»**. По умолчанию в поле указан текущий сервер оператора.
-3. Нажмите **«Создать EXE»** и сохраните EloneAl-Remote-Host.exe.
-4. Передайте клиенту **только этот один файл**. Отправка почты из приложения не производится.
-5. Клиент запускает EXE, приложение использует встроенный адрес сервера, создаёт собственные ключи и ID на его компьютере.
-6. Клиент сообщает ID оператору и **вручную подтверждает каждый входящий запрос**. Постоянный пароль в этой редакции недоступен.
+## Using the button
 
-Никакой распаковки и никакого файла eloneal-host.json рядом с EXE **для нового комплекта** не нужно.
+1. Start `eloneal-operator.exe`.
+2. Open Settings and find **Create Host for Customer**. The operator's current server is selected by default.
+3. Click **Create EXE** and save `EloneAl-Remote-Host.exe`.
+4. Send the customer **only this one file**. The application does not send an email automatically.
+5. The customer runs the EXE. The application uses the embedded server address and creates its own local keys and ID on that computer.
+6. The customer shares their ID with the operator and **manually approves every incoming request**. This edition does not support a permanent password.
 
-## Как встроены настройки
+A newly generated package does **not** require extraction or an adjacent `eloneal-host.json` file.
 
-Генератор добавляет к исходному PE EXE небольшой профиль JSON с версией, HTTPS-адресом сервера и случайным 128-битным package_id. Эти данные записываются **внутрь самого EXE**, с проверкой SHA-256 для обнаружения повреждения. При старте Host читает профиль из собственного исполняемого файла.
+## How configuration is embedded
 
-Этот механизм не является электронной подписью: пользователь с правами на изменение EXE технически способен его модифицировать. Сам сервер по-прежнему проверяет идентичность, сертификаты и разрешения перед доступом.
+The generator appends a small JSON profile to the original PE EXE, containing a version, HTTPS server address, and random 128-bit `package_id`. These values are stored **inside the EXE itself**, with an SHA-256 integrity check for detecting corruption. Host reads the profile from its own executable at startup.
 
-**Внутрь EXE не включаются** пароли, приватные ключи, чужие идентичности, сертификаты с закрытыми ключами или ранее зарегистрированный ID. Новая идентичность и сертификаты создаются и сохраняются локально под Windows DPAPI.
+This mechanism is not a digital signature: someone with permission to modify the EXE can technically alter it. The server still checks identities, certificates, and permissions before granting access.
 
-Каждый сгенерированный EXE получает собственный package_id, поэтому Host из разных компаний не делят друг с другом ключи, TLS-материалы, пароли, настройки или каталог полученных файлов даже на одном Windows-компьютере:
-- данные: %LOCALAPPDATA%\EloneAl\Remote\Hosts\<package_id>\;
-- принятые файлы: %USERPROFILE%\Downloads\EloneAl Remote\Hosts\<package_id>\.
+**The EXE does not contain** passwords, private keys, identities from other devices, private-key-bearing certificates, or a previously registered ID. A new identity and certificates are generated and saved locally under Windows DPAPI.
 
-Host не может начинать исходящие сеансы или управлять чужими компьютерами. **Постоянный пароль в сгенерированном Host заблокирован на уровне нативного агента; подключение возможно только после ручного согласия.** Адрес сервера из встроенного профиля нельзя поменять в интерфейсе.
+Every generated EXE has its own `package_id`. Therefore, Hosts from different packages do not share keys, TLS material, passwords, settings, or received-file directories, even on the same Windows computer:
 
-## Срок ID и серверная совместимость
+- Data: `%LOCALAPPDATA%\EloneAl\Remote\Hosts\<package_id>\`
+- Received files: `%USERPROFILE%\Downloads\EloneAl Remote\Hosts\<package_id>\`
 
-**Только Host, созданный кнопкой для клиента**, запрашивает у сервера временный ID на **24 часа от первой регистрации**. Он не допускает настройку постоянного пароля и требует подтверждения каждого входящего сеанса. Повторное подключение его не продлевает. Для дальнейшей помощи оператор создаёт новый EXE. Ранее выданные ID сохраняют уже записанный сервером срок истечения (их действие задним числом не сокращается).
+Host cannot initiate outbound remote sessions or control other computers. **Permanent passwords are disabled in generated Hosts at the native-agent level; each connection requires manual consent.** The server address embedded in the profile cannot be changed in the UI.
 
-Срок устанавливается сервером при регистрации, а не встраивается в EXE. Для временных ID сервер должен поддерживать соответствующий API и иметь MySQL-миграцию 0004_quick_device_expiry.up.sql. Повторно применять ранее выполненную миграцию не нужно. Обычная полная версия, самостоятельно собранный Host-only и Host Standard используют постоянный ID.
+## ID lifetime and server compatibility
 
-Истёкшие данные на принимающем компьютере не удаляются автоматически.
+**Only Hosts created for customers using the generator button** request a temporary ID valid for **24 hours from first registration**. A permanent password is not available, and every incoming session requires approval. Reconnecting does not extend the lifetime. To continue providing support, the operator generates a new EXE. Previously issued IDs keep their original server-recorded expiry, without retroactive shortening.
 
-## Совместимость и ограничения
+The lifetime is set by the server during registration, not embedded in the EXE. The server must support the corresponding API and have the MySQL migration `0004_quick_device_expiry.up.sql` applied. Do not reapply a migration already installed. Normal Full Operator, independently built Host-only, and Host Standard all have permanent IDs.
 
-Ранее созданные ZIP-комплекты с eloneal-host.json продолжают распознаваться при запуске старого формата Host. **Новые комплекты ZIP и внешний JSON больше не создают.** При наличии встроенного профиля именно он имеет приоритет перед старым JSON.
+Expired Host data on the receiving computer is not automatically deleted.
 
-Для запуска по-прежнему нужен WebView2 Runtime и действительный серверный TLS-сертификат. Дополнительные корневые сертификаты устанавливать не требуется. Дистрибутив пока не создаёт MSI/NSIS и не устанавливает службу Windows.
+## Compatibility and limitations
 
-**Примечание о подписании:** добавление индивидуального профиля изменяет байты EXE. Если в будущем появится цифровая подпись, подписывать потребуется каждый сформированный EXE после добавления профиля.
+Previously generated ZIP packages containing `eloneal-host.json` can still be recognized by older-format Hosts. **New packages no longer generate ZIP archives or external JSON.** When an embedded profile is present, it takes precedence over an old JSON profile.
+
+WebView2 Runtime and a valid server TLS certificate are still required. No extra root certificates should have to be installed. The distribution does not yet create MSI/NSIS installers or install a Windows Service.
+
+**Code-signing note:** embedding a different profile changes the EXE bytes. Once code signing is supported, each generated EXE must be signed after its profile has been inserted.
 
 ## Host Standard
 
-Отдельная редакция **Host Standard** выглядит как полная версия, но не имеет исходящего управления. У неё постоянный ID, а в генераторе пока используется компактный временный Host. Инструкция по Host Standard — [Windows](windows.md).
+**Host Standard** is a separate edition that looks like Full Operator but does not permit outbound control. It has a permanent ID. The generator currently uses the compact Temporary Host instead. See the [Windows build guide](windows.md) for Host Standard.
