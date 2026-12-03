@@ -1,21 +1,21 @@
-# Сборка EloneAl Remote для Windows
+# Building EloneAl Remote for Windows
 
-Инструкция относится к основной ветке main и действующему Windows ↔ Windows MVP.
+These instructions apply to the `main` branch and the working Windows ↔ Windows MVP.
 
-## Требования
+## Requirements
 
 - Windows x64.
-- Rust (stable; target x86_64-pc-windows-msvc), Cargo.
-- Microsoft Visual Studio Build Tools с компонентами **Desktop development with C++**, MSVC и Windows SDK.
-- Node.js с npm.
-- Microsoft Edge WebView2 Runtime (обычно уже установлен в современных Windows).
-- Git и доступ к зависимостям npm/Cargo при первой сборке.
+- Stable Rust and Cargo, target `x86_64-pc-windows-msvc`.
+- Microsoft Visual Studio Build Tools with **Desktop development with C++**, MSVC, and Windows SDK.
+- Node.js with npm.
+- Microsoft Edge WebView2 Runtime (usually already installed on modern Windows).
+- Git and access to npm/Cargo dependencies for the initial build.
 
-Проект Desktop использует **Tauri 2, Rust и Vue 3**. В apps/desktop/src-tauri существует отдельный Cargo workspace и собственный Cargo.lock. Не удаляйте lock-файлы ради повторной сборки.
+Desktop uses **Tauri 2, Rust, and Vue 3**. `apps/desktop/src-tauri` has its own Cargo workspace and `Cargo.lock`. Do not delete lockfiles just to rebuild.
 
-## Получение main
+## Getting `main`
 
-В PowerShell из удобного для вас каталога:
+From a suitable directory in PowerShell:
 
 ~~~powershell
 git clone https://github.com/OneATV/EloneAl_Remote_Public.git
@@ -23,15 +23,15 @@ cd EloneAl_Remote_Public
 git switch main
 ~~~
 
-Для обновления существующей локальной копии:
+To update an existing local checkout:
 
 ~~~powershell
 git pull --ff-only origin main
 ~~~
 
-Не создавайте новую ветку только ради обычной сборки.
+You do not need to create a new branch for an ordinary build.
 
-## Сборка рабочего продуктового EXE
+## Building the product EXE
 
 ~~~powershell
 cd apps/desktop
@@ -39,28 +39,28 @@ npm.cmd ci
 npm.cmd run build -- --features product-runtime
 ~~~
 
-Это **фактически применённая команда** для Windows MVP. Использование npm.cmd вместо npm удобно при ограничениях политики PowerShell на npm.ps1.
+This is a **command actually used** to build the Windows MVP. Using `npm.cmd` instead of `npm` is convenient when a PowerShell execution policy restricts `npm.ps1`.
 
-Результат сборки без инсталлятора:
+Build output without an installer:
 
 ~~~text
 apps/desktop/src-tauri/target/release/eloneal-desktop.exe
 ~~~
 
-Скрипт npm build выполняет Tauri build **с --no-bundle**; он собирает EXE, но не MSI/NSIS. Для отдельного подписанного установщика потребуются настройки packaging, code signing и выпускной процесс — сейчас их готовность не заявлена.
+The npm build script runs Tauri with **`--no-bundle`**: it creates an EXE, not an MSI/NSIS installer. A separately signed installer requires packaging and code-signing configuration and a release process; none is declared ready here.
 
-## Первый запуск
+## First launch
 
-- Запускайте приложение под нужной учётной записью Windows.
-- Укажите адрес **своего** сервера, например https://remote.example.com:43871 (только пример; не действующий сервис).
-- Для двух ПК требуются две самостоятельные идентичности. Не копируйте защищённую Windows DPAPI identity с одного компьютера на другой.
-- Постоянный пароль и возможность подключения без подтверждения включайте только для доверенного устройства.
+- Run the application under the intended Windows account.
+- Enter the address of **your own** server, for example `https://remote.example.com:43871` (illustrative, not a live service).
+- Two PCs must have distinct device identities. Do not copy Windows DPAPI-protected identity data from one computer to another.
+- Enable permanent-password access without approval only on a trusted device.
 
-Сборку и запуск выполняет владелец проекта/администратор. Не требуется запускать лаборатории и специальные исторические стадии ради обычной продуктовой сборки. Текущие ограничения (UAC и административные окна) описаны в [руководстве пользователя](../user-guide/windows.md).
+The project owner or administrator performs builds and launches. Historical laboratory stages are not required for normal product builds. See the [user guide](../user-guide/windows.md) for current limitations affecting UAC and administrative windows.
 
-## Вторая редакция: Host (только приём подключений)
+## Second edition: Host (incoming connections only)
 
-Для компьютеров, которым требуется только предоставлять удалённый доступ, а не управлять чужими машинами, предусмотрена отдельная Host-сборка из тех же исходников:
+For computers that only need to provide access rather than control another computer, build Host from the same sources:
 
 ~~~powershell
 cd apps/desktop
@@ -69,35 +69,35 @@ npm.cmd run build -- --features product-runtime,host-only
 Copy-Item .\src-tauri\target\release\eloneal-desktop.exe .\src-tauri\target\release\eloneal-host.exe -Force
 ~~~
 
-В ней не показывается форма «Другой компьютер», а нативные команды запроса соединения, ввода на чужом компьютере, выбора монитора, запроса кадров, отправки файлов и ввода пароля другого устройства отклоняются. **Свой ID, приём входящих запросов, постоянный пароль, приём файлов, трансляция своего экрана и кнопка завершения сеанса остаются.**
+The **Other Computer** form is hidden. Native commands that would request outbound connections, send input to another computer, select its monitor, request frames, send files, or enter its access password are rejected. **Its own ID, incoming requests, permanent password, receiving files, sharing its own screen, and the session termination button remain available.**
 
-Обратите внимание: Tauri сейчас формирует одинаковое исходное имя EXE для обеих конфигураций. Переименование после сборки не создаёт отдельный установщик; сохраняйте `eloneal-host.exe` перед сборкой полной версии. Проверку обеих сборок на Windows выполняет владелец проекта.
+Tauri currently produces the same initial EXE filename for both configurations. Renaming a built file does not create an installer; save `eloneal-host.exe` before building Full Operator. The project owner checks both builds on Windows.
 
-## Автоматическое создание Host-клиента для отправки по почте
+## Automatically generating a Host EXE to send to customers
 
-Чтобы из полной программы по кнопке получать **один готовый Host EXE со встроенным адресом сервера**, соберите **редакцию оператора со встроенным Host-шаблоном**:
+To create **one ready-to-run Host EXE with an embedded server address** through a button in Full Operator, build the **Operator edition with the embedded Host template**:
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-support-distribution.ps1
 ~~~
 
-Скрипт собирает обе редакции, а затем встраивает Host-бинарник в операторскую сборку. При генерации профиль добавляется внутрь готового EXE; отдельные JSON и README не создаются. Инструменты разработки требуются только при сборке. См. [пошаговое руководство](host-package.md). Обычная команда `npm.cmd run build -- --features product-runtime` сохраняет прежнее поведение полной версии без встроенного шаблона.
+The script builds both editions and embeds the Host executable inside the Operator build. The generated profile is appended within the finished EXE; no separate JSON or README is created. Development tools are only required for the build. See the [step-by-step guide](host-package.md). The regular `npm.cmd run build -- --features product-runtime` command keeps the previous Full Operator behavior without the embedded template.
 
-**Временные Host ID:** только Host EXE, создаваемые кнопкой для отправки клиенту, запрашивают срок ID 24 часа. Для них сервер должен поддерживать временную регистрацию и иметь миграцию MySQL `0004_quick_device_expiry`. **Самостоятельно собранный Host-only без комплекта** получает постоянный ID, как обычная полная версия; запрет исходящего управления при этом сохраняется.
+**Temporary Host IDs:** only Host EXEs generated for a customer using the button request a 24-hour ID lifetime. This requires server support for temporary registration and MySQL migration `0004_quick_device_expiry`. **Independently built Host-only** receives a permanent ID, just like Full Operator; outbound control is still disabled.
 
-## Третья редакция: Host Standard — привычное окно, только приём
+## Third edition: Host Standard — familiar UI, incoming only
 
-Наряду с компактным **Host-only** есть отдельная редакция **Host Standard**. Она использует тот же двухколоночный интерфейс, что и полная версия, с привычными настройками, ID и состоянием связи. Вместо формы подключения к чужому компьютеру во второй колонке отображается приём удалённой помощи. Не нужно переключать режим внутри программы.
+Alongside compact **Host-only**, there is a separate **Host Standard** edition. It uses the same two-column interface as Full Operator, with familiar settings, ID, and connection status. The second column displays incoming remote assistance rather than a form for connecting to another PC. No mode switch is needed inside the application.
 
-Редакция сохраняет **все технические запреты Host-only**: нельзя запрашивать исходящий сеанс, просматривать чужой экран, вводить клавиатуру/мышь в чужом сеансе, отправлять файлы с ролью оператора или создавать Host-комплекты. Зато остаются приём запросов, подтверждение, показ собственного экрана, постоянный пароль, получение файлов и отключение сеанса.
+Host Standard preserves **all technical Host-only restrictions**: it cannot request outbound sessions, view another screen, send keyboard/mouse input to another session, send files as an operator, or generate Host packages. Incoming requests, consent, screen sharing from this device, a permanent password, receiving files, and session termination remain available.
 
-Для сборки одной этой редакции из корня репозитория:
+Build this edition by itself from the repository root:
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-host-standard.ps1
 ~~~
 
-Или самостоятельно из `apps/desktop`:
+Or from `apps/desktop`:
 
 ~~~powershell
 npm.cmd ci
@@ -105,8 +105,8 @@ npm.cmd run build -- --features product-runtime,host-standard
 Copy-Item .\src-tauri\target\release\eloneal-desktop.exe .\src-tauri\target\release\eloneal-host-standard.exe -Force
 ~~~
 
-Файл результата: `apps/desktop/src-tauri/target/release/eloneal-host-standard.exe`. По умолчанию это отдельный EXE без установщика; сборку и запуск выполняет владелец проекта на Windows.
+Output: `apps/desktop/src-tauri/target/release/eloneal-host-standard.exe`. By default this is a standalone EXE without an installer; the project owner builds and runs it on Windows.
 
-**Никакой общей идентичности** с компактным Host не используется: даже при расположении EXE в одной папке Host Standard получает собственный каталог `%LOCALAPPDATA%\EloneAl\Remote\Hosts\standalone-standard-...\`. Ранее созданные комплекты с внешним `eloneal-host.json` также используют раздельные пространства. **Host Standard регистрируется с постоянным ID**, как полная версия, даже при наличии такого профиля. Недельные и суточные ограничения к нему не применяются: при обычном перезапуске его ID не истекает. Его ограничения касаются исключительно исходящего управления.
+**No shared identity** is used with the compact Host. Even if their EXEs are in the same folder, Host Standard gets its own `%LOCALAPPDATA%\EloneAl\Remote\Hosts\standalone-standard-...\` directory. Previously generated packages with an external `eloneal-host.json` likewise use isolated storage. **Host Standard always registers a permanent ID**, just like Full Operator, even if an old profile file exists. Neither a seven-day nor a 24-hour limit applies: ordinary restarts do not expire its ID. Its restrictions concern outbound control only.
 
-Кнопка «Создать Host для клиента» в операторской версии **создаёт один компактный Host EXE**. Host Standard пока собирается отдельной командой; это не меняет поведение генератора.
+The Operator's **Create Host for Customer** button **generates a compact Host EXE**. Host Standard is currently built using a separate command; the generator's behavior is unchanged.
