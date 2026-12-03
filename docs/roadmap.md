@@ -1,7 +1,7 @@
-# EloneAl Remote — дорожная карта
+# EloneAl Remote — Roadmap
 
-Актуальное состояние и последующие продуктовые задачи: [docs/product-roadmap.md](product-roadmap.md).
+For the current status and next product priorities, see [Product Roadmap](product-roadmap.md).
 
-Этот короткий указатель заменяет устаревшую поэтапную карту, в которой полноценный удалённый экран, ввод и server Relay/Authority считались будущими возможностями.
+This short index replaces an outdated phase-by-phase roadmap in which full remote screen sharing, input, and server-side Relay/Authority were still future capabilities.
 
-Архитектурные решения и исторические лабораторные документы остаются в docs/adr и docs/security. Они полезны для прослеживаемости, но не задают порядок обычной разработки и не заменяют руководство эксплуатации.
+Historical architectural decisions and laboratory documents remain under `docs/adr` and `docs/security`. They are useful for traceability, but do not dictate the normal development process or replace operational documentation.
