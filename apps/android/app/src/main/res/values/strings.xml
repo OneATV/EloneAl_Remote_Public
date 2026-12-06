@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EloneAl Remote Host</string>
+    <string name="accessibility_label">EloneAl Remote — управление устройством</string>
+    <string name="accessibility_description">Разрешает касания, прокрутку и навигацию только в явно подтверждённом сеансе удалённой помощи. Включай службу, только если хочешь разрешить управление.</string>
+    <string name="capture_channel">Трансляция экрана</string>
+    <string name="capture_notification">EloneAl Remote — трансляция экрана</string>
+    <string name="capture_notification_body">Трансляция экрана активна. Нажми «Остановить», чтобы завершить её.</string>
+    <string name="stop">Остановить</string>
+</resources>
