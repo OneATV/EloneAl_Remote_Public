@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "First macOS bootstrap: native HTTPS Hello diagnostics only.",
+  "windows": ["main", "session-*"],
+  "permissions": ["core:default"]
+}
