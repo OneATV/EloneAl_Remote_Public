@@ -1,13 +1,14 @@
 {
   "name": "eloneal-remote-desktop",
-  "version": "0.1.0-alpha.9",
+  "version": "0.2.0-alpha.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "tauri dev",
     "dev:web": "vite",
     "build:web": "vue-tsc --noEmit && vite build",
-    "build": "tauri build --no-bundle",
+    "generate:icons": "tauri icon src-tauri/icons/eloneal-remote.svg -o src-tauri/icons",
+    "build": "npm run generate:icons && tauri build --no-bundle",
     "test:media": "node --experimental-strip-types --test tests/frame-guard.test.ts",
     "test:ui": "node --experimental-strip-types --test tests/device-id.test.ts tests/authorization-sample.test.ts",
     "test:product-ui": "node --experimental-strip-types --test tests/product-reconnect.test.ts tests/screen-tiles.test.ts",
