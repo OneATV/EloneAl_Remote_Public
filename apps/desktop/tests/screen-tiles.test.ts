@@ -37,3 +37,33 @@ test("WebP tiles require first reset, ordered updates and UHD bounds",()=>{
   guard.close();
   assert.equal(guard.accept(packet(11)),null);
 });
+
+test("JPEG ERS4 tiles are accepted, malformed codecs and sequences are rejected",()=>{
+  const jpeg=(seq:number,reset:boolean):Uint8Array=>{
+    const packet=Uint8Array.from([
+      0xff,0xd8,0xff,0xe0,0x00,0x10,0x4a,0x46,0x49,0x46,0x00,0xff,0xd9,
+    ]);
+    const result=new Uint8Array(39+packet.length);
+    const v=new DataView(result.buffer);
+    v.setUint32(0,0x45525334); // ERS4 means JPEG
+    v.setBigUint64(4,BigInt(seq));
+    v.setBigUint64(12,BigInt(seq)*1000n);
+    v.setUint16(20,3840);v.setUint16(22,2160);
+    v.setUint16(28,256);v.setUint16(30,256);
+    v.setUint8(32,reset?1:0);
+    v.setUint16(33,1);v.setUint32(35,packet.length);
+    result.set(packet,39);
+    return result;
+  };
+  const guard=new ScreenTileGuard();
+  assert.equal(guard.accept(jpeg(1,false)),null);
+  const first=guard.accept(jpeg(1,true));
+  assert.ok(first);assert.equal(first.mimeType,"image/jpeg");
+  assert.ok(guard.accept(jpeg(2,false)));
+  assert.equal(guard.accept(jpeg(4,false)),null);
+  const corrupt=jpeg(4,true);corrupt[39]=0;
+  assert.equal(guard.accept(corrupt),null);
+  assert.ok(guard.accept(jpeg(4,true)));
+  const wrongMarker=jpeg(5,false);wrongMarker[3]=0x35;
+  assert.equal(guard.accept(wrongMarker),null);
+});
