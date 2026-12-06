@@ -687,7 +687,12 @@ fn product_input(
        x>=screen_width || y>=screen_height {
         return Err("Invalid remote screen coordinates".into());
     }
-    if !matches!(kind,1..=6) || flags>3 || monitor_id==0 {
+    // Android navigation has a dedicated, tightly bounded E2E command.
+    // It is not a keyboard event, and requires the same live control grant.
+    let android_nav=kind==12 && monitor_id==1 && screen_width==2 &&
+        screen_height==2 && x==0 && y==0 &&
+        (1..=3).contains(&code) && flags==0 && value==0;
+    if !(matches!(kind,1..=6) && flags<=3 && monitor_id>0 || android_nav) {
         return Err("Invalid input event".into());
     }
     let active=state.actions.lock().map_err(|_|"Connection unavailable")?;
@@ -862,6 +867,17 @@ fn product_manager_remote(
             "new_name":new_name,"offset":offset.unwrap_or(0).min(1_000_000)})
     }).map_err(|_|"Очередь файлового менеджера занята".into())
 }
+// The remote manager accepts native Windows absolute paths and Android
+// session-scoped opaque object IDs. Do not interpret Android IDs with the
+// operator's Windows PathBuf parser; they are resolved only by the Host.
+fn product_manager_remote_path(path:&str)->bool{
+    if path.is_empty() || path.len()>4096 || path.contains('\0'){return false}
+    if PathBuf::from(path).is_absolute(){return true}
+    let Some(token)=path.strip_prefix("/android/") else{return false};
+    token.len()==32 && token.bytes().all(|byte|
+        byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 #[tauri::command]
 fn product_manager_upload(
     window:tauri::WebviewWindow,
@@ -870,8 +886,7 @@ fn product_manager_upload(
     path:String,destination:String,
 )->Result<(),String>{
     if !cfg!(feature="product-runtime") || cfg!(feature="host-only") ||
-       destination.len()>4096 || destination.contains('\0') ||
-       !PathBuf::from(&destination).is_absolute(){
+       !product_manager_remote_path(&destination){
         return Err("Недопустимый каталог на удалённом компьютере".into())
     }
     if active_manager_request(&window,&sessions,&state)?!=request_id{
@@ -891,7 +906,7 @@ fn product_manager_download(
     path:String,destination:String,
 )->Result<(),String>{
     if !cfg!(feature="product-runtime") || cfg!(feature="host-only") || serial==0 ||
-       path.len()>4096 || !PathBuf::from(&path).is_absolute() {
+       !product_manager_remote_path(&path) {
         return Err("Недопустимый файл на удалённом компьютере".into())
     }
     if active_manager_request(&window,&sessions,&state)?!=request_id{

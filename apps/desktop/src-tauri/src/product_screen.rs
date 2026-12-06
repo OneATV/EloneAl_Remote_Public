@@ -105,7 +105,7 @@ impl FrameStore {
         drop(q);
         // Compact binary IPC; 39-byte ERS3 header matches E2E tile framing.
         let mut bytes=Vec::with_capacity(39+tile.webp.len());
-        bytes.extend_from_slice(b"ERS3");
+        bytes.extend_from_slice(if tile.jpeg{b"ERS4"}else{b"ERS3"});
         bytes.extend_from_slice(&tile.sequence.to_be_bytes());
         bytes.extend_from_slice(&tile.timestamp_us.to_be_bytes());
         for value in [tile.screen_width,tile.screen_height,tile.x,tile.y,tile.width,tile.height]{

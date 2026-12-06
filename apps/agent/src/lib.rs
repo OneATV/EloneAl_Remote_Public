@@ -1,19 +1,23 @@
 //! Shared Windows diagnostic agent entry points for the Tauri desktop.
 //! Native product screen updates are private to authenticated E2E sessions.
 pub mod hello;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub mod consent_control;
 #[cfg(windows)]
 pub mod identity;
 #[cfg(windows)]
 pub mod host_profile;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub mod link;
 #[cfg(windows)]
 pub use link::{ProductScreenTile,ProductInputEvent,ProductFileWork};
-#[cfg(all(windows,feature="product-session"))]
+#[cfg(any(all(windows,feature="product-session"),target_os="macos"))]
 pub use link::ProductPasswordAttempt;
-#[cfg(windows)]
+#[cfg(target_os = "macos")]
+pub mod macos_identity;
+#[cfg(target_os = "macos")]
+use macos_identity as identity;
+#[cfg(any(windows, target_os = "macos"))]
 pub mod registration;
 // Cursor composition works in the normal Host and installed Winlogon helper.
 #[cfg(windows)]
@@ -34,11 +38,19 @@ mod secure_input;
 mod product_input;
 #[cfg(all(windows, feature="product-session"))]
 mod product_clipboard;
-#[cfg(all(windows,feature="product-session"))]
+#[cfg(any(all(windows,feature="product-session"),target_os="macos"))]
 mod product_files;
+#[cfg(target_os="macos")]
+#[path="macos_file_manager_disabled.rs"]
+mod product_file_manager;
+#[cfg(target_os="macos")]
+pub use link::ProductFileWork;
 #[cfg(windows)]
 pub mod product_file_manager;
 #[cfg(all(windows,feature="product-session"))]
+pub mod product_password;
+#[cfg(target_os="macos")]
+#[path="macos_password.rs"]
 pub mod product_password;
 
 // Called only by the owning Operator's native Tauri window focus events.
@@ -108,3 +120,24 @@ impl Stage7DesktopRun{
         self.0.collect().map_err(|_|"stage7_result_unavailable")
     }
 }
+
+#[cfg(target_os = "macos")]
+#[path = "macos_monitors.rs"]
+mod product_monitors;
+
+#[cfg(target_os = "macos")]
+mod macos_capture;
+
+#[cfg(target_os = "macos")]
+pub fn macos_screen_permission(request:bool)->bool{macos_capture::permission(request)}
+
+#[cfg(target_os="macos")]
+pub fn macos_webkit_supports_webp()->bool{macos_capture::webkit_supports_webp()}
+
+#[cfg(target_os = "macos")]
+pub fn macos_accessibility(request:bool)->bool{macos_capture::accessibility(request)}
+
+#[cfg(target_os="macos")]
+mod macos_clipboard;
+#[cfg(target_os="macos")]
+pub fn macos_clipboard_focus(id:&str,focused:bool){macos_clipboard::set_focus(id,focused);}

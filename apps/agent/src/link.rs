@@ -24,13 +24,13 @@ use url::Url;
 
 #[path = "consent_client.rs"]
 mod consent_client;
-#[cfg(feature = "product-session")]
+#[cfg(any(feature = "product-session", target_os = "macos"))]
 #[path = "link/product_data.rs"]
 pub(crate) mod product_data;
 pub use consent_client::run as run_consent;
 pub use consent_client::run_ui as run_consent_ui;
 pub use consent_client::{ProductScreenTile,ProductInputEvent,ProductFileWork};
-#[cfg(feature="product-session")]
+#[cfg(any(feature="product-session",target_os="macos"))]
 pub use consent_client::ProductPasswordAttempt;
 #[cfg(feature = "stage7-native-candidate")]
 pub(crate) use consent_client::{ControlV2, Stage7Intent, TransportTicket};
@@ -150,7 +150,7 @@ fn open_socket(
 
 // The product data stream carries only already encrypted endpoint bytes.
 // Its binary chunk limit is bounded independently of signaling JSON.
-#[cfg(feature="product-session")]
+#[cfg(any(feature="product-session", target_os = "macos"))]
 fn open_data_socket(
     url: &Url, host: &str, config: Arc<ClientConfig>,
     protocol: &'static str,

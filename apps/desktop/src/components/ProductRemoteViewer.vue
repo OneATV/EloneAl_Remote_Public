@@ -40,8 +40,10 @@ const viewerCanvasStyle = computed(() => {
   if(!(fullscreenActive.value || (props.standalone && scale.value==="fit")) ||
      !frameSize.value.width || !frameSize.value.height ||
      !viewerSize.value.width || !viewerSize.value.height)return {};
+  // Leave room for the Android navigation bar below the phone image.
+  const availableHeight=Math.max(2,viewerSize.value.height-(isAndroidHost.value?48:0));
   const factor=Math.min(viewerSize.value.width/frameSize.value.width,
-    viewerSize.value.height/frameSize.value.height);
+    availableHeight/frameSize.value.height);
   return {
     width:`${frameSize.value.width*factor}px`,
     height:`${frameSize.value.height*factor}px`,
@@ -55,6 +57,16 @@ const updates = ref(0);
 const active = ref(false);
 const selectedMonitor = ref(0);
 const displayedMonitor = ref(0);
+const isAndroidHost = computed(() => props.monitorCatalog?.screens.some(
+  screen => screen.id === selectedMonitor.value && screen.name === "Android display"
+) === true);
+// Match the navigation strip to the actual scaled phone, not the viewport.
+const androidScreenStyle = computed(() => {
+  const sized=viewerCanvasStyle.value;
+  return {width: "width" in sized && sized.width
+    ? sized.width
+    : `${Math.max(2,frameSize.value.width)}px`};
+});
 const switchingMonitor = ref(false);
 const remoteSecureDesktop = computed(() => props.monitorCatalog?.secure_desktop === true);
 const remoteLocked = computed(() =>
@@ -172,7 +184,7 @@ watch(remoteLocked,(locked)=>{
     // Windows itself decides which input reaches the sign-in desktop.
     status.value=remoteSecureDesktop.value
       ? (secureFrameAvailable.value
-          ? "Защищённый рабочий стол Windows · E2E WebP"
+          ? "Защищённый рабочий стол Windows · E2E"
           : "Ожидаем первый защищённый кадр Windows (UAC/вход)…")
       : "Windows заблокирована · Вход может требовать локального подтверждения";
   }else if(props.monitorCatalog && status.value.startsWith("Windows заблокирована")){
@@ -229,6 +241,14 @@ async function sendQueued():Promise<void>{
     sending=false;
     if(outgoing.length && !disposed) void sendQueued();
   }
+}
+function androidNavigate(code:1|2|3):void {
+  // A dedicated ERI1 system-navigation event, not an injected keyboard key.
+  // Android independently requires this session's Accessibility consent.
+  if(!isAndroidHost.value || viewOnly.value || !inputCanvasReady.value ||
+     switchingMonitor.value || disposed)return;
+  queueInput({screenWidth:2,screenHeight:2,x:0,y:0,
+    kind:12,code,flags:0,value:0,monitorId:selectedMonitor.value});
 }
 function pointerPoint(e:PointerEvent,clamp=false){
   return canvas.value?mapCanvasPoint(canvas.value,e.clientX,e.clientY,clamp):null;
@@ -361,7 +381,7 @@ async function drain(): Promise<void> {
         if (!element) break;
         try {
           const bitmap = await createImageBitmap(
-            new Blob([Uint8Array.from(tile.webp)], {type: "image/webp"}),
+            new Blob([Uint8Array.from(tile.webp)], {type: tile.mimeType}),
           );
           try {
             if (bitmap.width !== tile.width || bitmap.height !== tile.height) {
@@ -386,15 +406,15 @@ async function drain(): Promise<void> {
               requestFrameReset();
               break;
             }
-            // No browser-side lossy codec, no further source downscaling:
-            // place exact decoded pixels into their native screen coordinates.
+            // The browser decodes the host-selected image codec. Do not
+            // perform any further resizing beyond normal canvas presentation.
             ctx.drawImage(bitmap, tile.x, tile.y);
             active.value = true;
             status.value = remoteSecureDesktop.value
-              ? "Защищённый рабочий стол Windows · E2E WebP"
+              ? "Защищённый рабочий стол Windows · E2E " + (tile.mimeType==="image/jpeg"?"JPEG":"WebP")
               : remoteLocked.value
                 ? "Windows заблокирована · Вход может требовать локального подтверждения"
-                : "Защищённый рабочий стол · WebP Near-Lossless";
+                : "Защищённый рабочий стол · " + (tile.mimeType==="image/jpeg"?"JPEG":"WebP Near-Lossless");
             sampleCount++;
             const now = performance.now();
             if (sampleStart === 0) sampleStart = now;
@@ -408,7 +428,7 @@ async function drain(): Promise<void> {
           }
         } catch {
           guard.invalidate();
-          status.value = "Ошибка декодирования WebP. Восстанавливаем изображение…";
+          status.value = "Ошибка декодирования кадра. Восстанавливаем изображение…";
           requestFrameReset();
         }
       }
@@ -631,7 +651,28 @@ onBeforeUnmount(() => {
       <div v-if="fileDragOver" class="file-drop-overlay" aria-live="polite">
         Отпустите файлы для защищённой отправки
       </div>
-      <canvas v-show="inputCanvasReady" ref="canvas" role="img" tabindex="0"
+      <div v-if="isAndroidHost" class="viewer-android-screen"
+        :style="androidScreenStyle">
+        <canvas v-show="inputCanvasReady" ref="canvas" role="img" tabindex="0"
+          :aria-label="'Удалённый экран Android ' + senderId"
+          @pointermove="onMove" @pointerdown="onPointerDown"
+          @pointerup="onPointerUp" @pointercancel="releaseAll"
+          @wheel="onWheel" @contextmenu.prevent
+          @keydown="onKey($event,true)" @keyup="onKey($event,false)"
+          @blur="releaseAll" />
+        <nav class="viewer-android-navigation" aria-label="Навигация Android">
+          <button type="button" aria-label="Назад" title="Назад"
+            :disabled="viewOnly || !inputCanvasReady || switchingMonitor"
+            @click="androidNavigate(1)">◁</button>
+          <button type="button" aria-label="Домой" title="Домой"
+            :disabled="viewOnly || !inputCanvasReady || switchingMonitor"
+            @click="androidNavigate(2)">○</button>
+          <button type="button" aria-label="Недавние приложения" title="Недавние приложения"
+            :disabled="viewOnly || !inputCanvasReady || switchingMonitor"
+            @click="androidNavigate(3)">□</button>
+        </nav>
+      </div>
+      <canvas v-else v-show="inputCanvasReady" ref="canvas" role="img" tabindex="0"
         :style="viewerCanvasStyle"
         :aria-label="'Удалённый рабочий стол компьютера ' + senderId"
         @pointermove="onMove" @pointerdown="onPointerDown"
@@ -812,6 +853,53 @@ button[aria-pressed="true"] { background: #6451a8; }
 .file-drop-overlay { position: absolute; inset: 0; display:flex; align-items:center; justify-content:center;
   z-index:2; pointer-events:none; background:rgba(31,24,69,.86); color:#faf8ff;
   font-size:15px; font-weight:600; border:3px dashed #ad9cff; }
+/* Compact Android navigation belongs UNDER the rendered phone, not in
+   the remote pixels or the surrounding Windows Operator toolbar. */
+.viewer-android-screen {
+  display:flex;
+  flex:0 0 auto;
+  flex-direction:column;
+  align-items:stretch;
+  max-width:none;
+}
+.viewer-android-screen canvas {
+  display:block;
+  width:100%;
+  height:auto;
+  flex:0 0 auto;
+}
+.viewer-android-navigation {
+  display:flex;
+  justify-content:space-evenly;
+  align-items:center;
+  height:44px;
+  min-height:44px;
+  width:100%;
+  background:#10141d;
+  border-top:1px solid #293144;
+  border-radius:0 0 7px 7px;
+  box-sizing:border-box;
+}
+.viewer-android-navigation button {
+  flex:1 1 0;
+  height:100%;
+  border:0;
+  border-radius:0;
+  padding:0;
+  background:transparent;
+  color:#e4e9f4;
+  font-size:26px;
+  line-height:1;
+  font-family:Arial,sans-serif;
+}
+.viewer-android-navigation button:hover:not(:disabled),
+.viewer-android-navigation button:focus-visible {
+  background:#253044;
+}
+.viewer-android-navigation button:disabled {
+  opacity:.35;
+  cursor:not-allowed;
+}
 /* Two independently visible pointers: the operator's native cursor stays
    responsive while the Host cursor is embedded in authenticated screen tiles.
    Do not bind the local pointer to remote frame delivery or hide it on canvas. */

@@ -1,4 +1,4 @@
-/** Strict binary boundary for E2E-authenticated lossless WebP screen tiles.
+/** Strict binary boundary for E2E-authenticated WebP and JPEG screen tiles.
  * Tauri owns the verified bytes and the session-scoped queue; no JavaScript
  * event can mint a tile or authorize desktop viewing.
  */
@@ -14,6 +14,7 @@ export interface ScreenTile {
   height: number;
   reset: boolean;
   webp: Uint8Array;
+  mimeType: "image/webp" | "image/jpeg";
 }
 const HEADER = 39;
 const MAX_BYTES = 1024 * 1024;
@@ -31,9 +32,11 @@ export class ScreenTileGuard {
   private closed = false;
 
   accept(bytes: Uint8Array): ScreenTile | null {
-    if (this.closed || bytes.length < HEADER + 12 || bytes.length > HEADER + MAX_BYTES) return null;
+    if (this.closed || bytes.length < HEADER + 4 || bytes.length > HEADER + MAX_BYTES) return null;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    if (view.getUint32(0) !== 0x45525333) return null; // ERS3
+    const marker = view.getUint32(0);
+    if (marker !== 0x45525333 && marker !== 0x45525334) return null; // ERS3 WebP, ERS4 JPEG
+    const mimeType = marker === 0x45525334 ? "image/jpeg" : "image/webp";
     const seqBig = view.getBigUint64(4);
     const stampBig = view.getBigUint64(12);
     if (seqBig === 0n || stampBig === 0n ||
@@ -58,8 +61,13 @@ export class ScreenTileGuard {
       x + width > screenWidth || y + height > screenHeight ||
       (reset && (x !== 0 || y !== 0))) return null;
     const webp = bytes.subarray(HEADER);
-    if (view.getUint32(HEADER, false) !== 0x52494646 ||
-        view.getUint32(HEADER + 8, false) !== 0x57454250) return null; // RIFF...WEBP
+    if(mimeType === "image/webp") {
+      if(length < 12 || view.getUint32(HEADER, false) !== 0x52494646 ||
+         view.getUint32(HEADER + 8, false) !== 0x57454250) return null;
+    } else {
+      if(length < 4 || webp[0] !== 0xff || webp[1] !== 0xd8 ||
+         webp[2] !== 0xff || webp[length-2] !== 0xff || webp[length-1] !== 0xd9) return null;
+    }
     if (!reset) {
       if (!this.synchronized || sequence !== this.last + 1 ||
           screenWidth !== this.width || screenHeight !== this.height ||
@@ -77,7 +85,7 @@ export class ScreenTileGuard {
     }
     this.last = sequence;
     this.lastTimestamp = timestampUs;
-    return {sequence,timestampUs,monitorId,screenWidth,screenHeight,x,y,width,height,reset,webp};
+    return {sequence,timestampUs,monitorId,screenWidth,screenHeight,x,y,width,height,reset,webp,mimeType};
   }
   invalidate(): void { this.synchronized = false; }
   close(): void { this.closed = true; this.synchronized = false; }

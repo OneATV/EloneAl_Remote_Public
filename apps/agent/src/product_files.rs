@@ -125,8 +125,9 @@ fn event(tx:&Sender<Value>,request:&str,kind:&str,id:u64,name:&str,
         "detail":detail}));
 }
 fn downloads()->Result<PathBuf,String>{
-    let home=std::env::var_os("USERPROFILE").ok_or("Windows home unavailable")?;
+    let home=std::env::var_os(if cfg!(windows){"USERPROFILE"}else{"HOME"}).ok_or("Home unavailable")?;
     let mut path=PathBuf::from(home).join("Downloads").join("EloneAl Remote");
+    #[cfg(windows)]
     if let Some(package)=crate::host_profile::host_namespace().map_err(|e|e.to_string())? {
         path=path.join("Hosts").join(package);
     }
@@ -245,6 +246,8 @@ fn offer_in<F:Fn()->bool>(stream:&mut ProductE2e,packet:Packet,request:&str,
     expected:&mut HashMap<u64,PathBuf>,live:&F)->Result<(),String>{
     // Ordinary OFFER keeps its explicit local consent. Manager offers are
     // admitted automatically only with an operator-selected destination.
+    #[cfg(target_os="macos")]
+    if packet.kind!=OFFER {return send(stream,Packet::plain(REJECT,packet.id));}
     let (name,size,chosen)=if packet.kind==OFFER{
         let (name,size)=parse_offer(&packet.payload)
             .ok_or("Invalid incoming file offer")?;

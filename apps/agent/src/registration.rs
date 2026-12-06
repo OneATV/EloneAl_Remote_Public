@@ -1,5 +1,9 @@
 //! Explicit, allowlisted pilot registration. No remote session is created.
-use crate::{hello, identity};
+use crate::hello;
+#[cfg(windows)]
+use crate::identity;
+#[cfg(target_os = "macos")]
+use crate::macos_identity as identity;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use reqwest::{blocking::Client, StatusCode};
 use ring::signature::KeyPair;
@@ -106,8 +110,11 @@ pub fn register(address: &str) -> Result<RegisteredDevice> {
     {
         return Err("server has not enabled the compatible registration pilot".into());
     }
-    // Load only the existing Windows identity, never silently regenerate it.
+    // Windows loads an existing DPAPI identity; macOS initializes Keychain on explicit registration.
+    #[cfg(windows)]
     let key = identity::registration_key()?;
+    #[cfg(target_os = "macos")]
+    let key = identity::prepare_registration_key()?;
     let pk = URL_SAFE_NO_PAD.encode(key.public_key().as_ref());
     let (status, challenge): (_, Challenge) = post(
         &client,
@@ -124,9 +131,12 @@ pub fn register(address: &str) -> Result<RegisteredDevice> {
     // Normal operator, standalone Host-only and Host Standard registrations
     // use the original permanent-ID request shape (no "temporary" key).
     // Host-only controls access rights independently of ID lifetime.
+    #[cfg(windows)]
     let is_temporary_host = cfg!(feature = "host-isolation")
         && !cfg!(feature = "host-standard")
         && crate::host_profile::read()?.is_some();
+    #[cfg(target_os = "macos")]
+    let is_temporary_host = false;
     let mut registration_body = json!({
         "challenge_id": challenge.challenge_id,
         "public_key": pk,
