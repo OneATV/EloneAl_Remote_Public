@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Public TLS registration only; E2E data sessions are not implemented yet. -->
+    <!-- Attended Host-only: Relay/Authority registration and consent-scoped E2E channels. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- User-controlled special permission for the remote file manager.
          It never grants access to other apps' private Android/data storage. -->
