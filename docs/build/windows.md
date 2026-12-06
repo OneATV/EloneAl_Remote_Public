@@ -81,7 +81,7 @@ To create **one ready-to-run Host EXE with an embedded server address** through 
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-support-distribution.ps1
 ~~~
 
-The script builds both editions and embeds the Host executable inside the Operator build. The generated profile is appended within the finished EXE; no separate JSON or README is created. Development tools are only required for the build. See the [step-by-step guide](host-package.md). The regular `npm.cmd run build -- --features product-runtime` command keeps the previous Full Operator behavior without the embedded template.
+The script builds all three Windows editions (Operator, compact Host-only, and Host Standard) and embeds the compact Host executable inside the Operator build. Outputs: `eloneal-operator.exe`, `eloneal-host.exe`, and `eloneal-host-standard.exe` in `apps/desktop/src-tauri/target/release/`. The generated profile is appended within the finished EXE; no separate JSON or README is created. Development tools are only required for the build. See the [step-by-step guide](host-package.md). The regular `npm.cmd run build -- --features product-runtime` command keeps the previous Full Operator behavior without the embedded template.
 
 **Temporary Host IDs:** only Host EXEs generated for a customer using the button request a 24-hour ID lifetime. This requires server support for temporary registration and MySQL migration `0004_quick_device_expiry`. **Independently built Host-only** receives a permanent ID, just like Full Operator; outbound control is still disabled.
 
@@ -91,7 +91,7 @@ Alongside compact **Host-only**, there is a separate **Host Standard** edition. 
 
 Host Standard preserves **all technical Host-only restrictions**: it cannot request outbound sessions, view another screen, send keyboard/mouse input to another session, send files as an operator, or generate Host packages. Incoming requests, consent, screen sharing from this device, a permanent password, receiving files, and session termination remain available.
 
-Build this edition by itself from the repository root:
+Host Standard is included in `scripts/build-support-distribution.ps1`. To build this edition **by itself**, run the following from the repository root:
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-host-standard.ps1
@@ -109,4 +109,4 @@ Output: `apps/desktop/src-tauri/target/release/eloneal-host-standard.exe`. By de
 
 **No shared identity** is used with the compact Host. Even if their EXEs are in the same folder, Host Standard gets its own `%LOCALAPPDATA%\EloneAl\Remote\Hosts\standalone-standard-...\` directory. Previously generated packages with an external `eloneal-host.json` likewise use isolated storage. **Host Standard always registers a permanent ID**, just like Full Operator, even if an old profile file exists. Neither a seven-day nor a 24-hour limit applies: ordinary restarts do not expire its ID. Its restrictions concern outbound control only.
 
-The Operator's **Create Host for Customer** button **generates a compact Host EXE**. Host Standard is currently built using a separate command; the generator's behavior is unchanged.
+The Operator's **Create Host for Customer** button **generates a compact Host EXE**. Host Standard can be built with the combined Windows distribution script or separately; the generator's behavior is unchanged.
