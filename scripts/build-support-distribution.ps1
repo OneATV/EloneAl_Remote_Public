@@ -1,4 +1,4 @@
-# Build both Windows editions and embed the genuine Host-only EXE in the
+# Build all three Windows editions and embed the genuine Host-only EXE in the
 # operator distribution. Run on Windows with Node/npm, Rust/MSVC and WebView2.
 # No server code, deployment or testing is performed by this script.
 # No special flags: installed Windows Host builds include SYSTEM desktop support.
@@ -36,9 +36,16 @@ try {
 
     Copy-Item -LiteralPath $exe -Destination (Join-Path $release "eloneal-operator.exe") -Force
 
+    Write-Host "Building Host Standard edition..."
+    & npm.cmd run build -- --features product-runtime,host-standard
+    Assert-ExitCode "Host Standard edition build"
+    if (-not (Test-Path $exe)) { throw "Missing Host Standard executable: $exe" }
+    Copy-Item -LiteralPath $exe -Destination (Join-Path $release "eloneal-host-standard.exe") -Force
+
     Write-Host ""
     Write-Host "Done. Operator app: $(Join-Path $release "eloneal-operator.exe")"
     Write-Host "Host edition:     $(Join-Path $release "eloneal-host.exe")"
+    Write-Host "Host Standard:    $(Join-Path $release "eloneal-host-standard.exe")"
     Write-Host "The operator app can now create a single configured Host EXE by pressing the button."
     Write-Host "Secure desktop (Winlogon/UAC): included for installed Host + Windows service."
     Write-Host "Portable and temporary Host remain service-independent."
