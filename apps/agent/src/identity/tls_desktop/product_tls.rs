@@ -3,9 +3,11 @@
 //! deployment's pinned endpoint CA and match independently verified pins.
 //! No CA is installed in the Windows root store.
 use super::{decode, pin_context, TrustedMaterial, MAX_LEAF};
+#[path = "product_tls/tile_wire.rs"]
 mod tile_wire;
+#[path = "product_tls/input_wire.rs"]
 mod input_wire;
-pub(crate) use tile_wire::TileFrame;
+pub(crate) use tile_wire::{TileFrame,TileCodec};
 pub(crate) use input_wire::{InputCommand,InputMessage};
 use input_wire::InputSequence;
 use tile_wire::TileSequence;
@@ -285,7 +287,14 @@ impl ProductE2e {
     // The owner must check current Authority lease and local consent before
     // EACH invocation, and cancel this entire stream on loss.
     pub(crate) fn is_viewer(&self)->bool{self.viewer_role}
+    #[cfg(windows)]
     pub(crate) fn send_tile(&mut self, frame:&crate::product_media::ScreenTile)->Result<()>{
+        self.tx.write(&mut self.channel,frame)?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn send_mac_tile(&mut self,frame:&TileFrame)->Result<()>{
+        if self.viewer_role{return Err("Host only".into())}
         self.tx.write(&mut self.channel,frame)?;
         Ok(())
     }
@@ -331,10 +340,12 @@ impl ProductE2e {
             InputMessage::Monitors(_)=>Err("unexpected monitor catalog in clipboard response".into()),
         }
     }
+    #[cfg(any(windows,target_os="macos"))]
     pub(crate) fn send_file_packet(&mut self,packet:&crate::product_files::Packet)->Result<()>{
         crate::product_files::write_packet(&mut self.channel,packet)?;
         Ok(())
     }
+    #[cfg(any(windows,target_os="macos"))]
     pub(crate) fn receive_file_packet(&mut self)->Result<crate::product_files::Packet>{
         Ok(crate::product_files::read_packet(&mut self.channel)?)
     }

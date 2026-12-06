@@ -30,7 +30,7 @@ pub(crate) use stage7_control::{ControlV2, TransportTicket};
 
 pub(super) const PROTOCOL: &str = "eloneal-consent-v1";
 
-#[cfg(feature="product-session")]
+#[cfg(any(feature="product-session",target_os="macos"))]
 pub struct ProductPasswordAttempt{
     pub request_id:String,
     pub password:zeroize::Zeroizing<String>,
@@ -38,7 +38,7 @@ pub struct ProductPasswordAttempt{
 // Password request is separate from consent and independently E2E encrypted.
 // The server sees neither password nor verifier; only host-local policy can
 // produce a verified native decision for one exact pending request.
-#[cfg(feature="product-session")]
+#[cfg(any(feature="product-session",target_os="macos"))]
 fn password_worker(
     trusted:&identity::tls_desktop::TrustedMaterial,
     event:Event,origin:&str,
@@ -48,6 +48,8 @@ fn password_worker(
 ){
     use crate::link::product_data;
     let host_only=supplied.is_none();
+    #[cfg(target_os="macos")]
+    if host_only && (!crate::macos_screen_permission(false) || !crate::macos_accessibility(false)) { return; }
     let result=(||->std::result::Result<bool,String>{
         let pins=trusted.current_pins(&event.request_id,&event.requester_id,&event.target_id)
             .map_err(|_|"Не удалось подтвердить удалённое устройство")?;
@@ -95,6 +97,10 @@ fn password_worker(
         },
     }
 }
+
+#[cfg(target_os = "macos")]
+#[path = "consent_client/macos_viewer.rs"]
+mod macos_viewer;
 
 const TICK: Duration = Duration::from_secs(5);
 const REMEMBER: Duration = Duration::from_secs(120);
@@ -165,6 +171,7 @@ pub struct ProductScreenTile {
     pub width: u16,
     pub height: u16,
     pub reset: bool,
+    pub jpeg: bool,
     pub webp: zeroize::Zeroizing<Vec<u8>>,
 }
 
@@ -720,6 +727,13 @@ fn probe_authorization(
         product_session::run(trusted,event.clone(),deadline,cancelled,stop,control,events,origin,frames,input_events,file_events);
         return;
     }
+    #[cfg(target_os = "macos")]
+    {
+        macos_viewer::run(trusted,event,deadline,cancelled,stop,control,events,origin,frames,input_events,file_events);
+        return;
+    }
+    #[cfg(windows)]
+    {
     #[cfg(not(feature="product-session"))]
     let _ = (origin,frames,input_events,file_events);
     let live = || !cancelled.load(Ordering::Acquire)
@@ -804,6 +818,7 @@ fn probe_authorization(
     let _ = events.send(json!({"type":"authorization_probe","request_id":event.request_id,
         "ok":false,"error":"authorization retired"}));
     let _ = authority.stop();
+    }
 }
 
 fn exchange(
@@ -818,17 +833,17 @@ fn exchange(
     frames: Option<&SyncSender<ProductScreenTile>>,
     input_events: Option<&Arc<Mutex<Receiver<ProductInputEvent>>>>,
     file_events: Option<&Arc<Mutex<Receiver<ProductFileWork>>>>,
-    #[cfg(feature="product-session")]
+    #[cfg(any(feature="product-session",target_os="macos"))]
     password_attempts: Option<&Receiver<ProductPasswordAttempt>>,
 ) -> Result<()> {
     thread::scope(|scope| {
-    #[cfg(feature="product-session")]
+    #[cfg(any(feature="product-session",target_os="macos"))]
     let (password_ok_tx,password_ok_rx)=mpsc::channel::<String>();
-    #[cfg(feature="product-session")]
+    #[cfg(any(feature="product-session",target_os="macos"))]
     let mut password_started=String::new();
-    #[cfg(feature="product-session")]
+    #[cfg(any(feature="product-session",target_os="macos"))]
     let mut host_password_worker:Option<thread::ScopedJoinHandle<'_,()>>=None;
-    #[cfg(feature="product-session")]
+    #[cfg(any(feature="product-session",target_os="macos"))]
     let mut viewer_password_worker:Option<thread::ScopedJoinHandle<'_,()>>=None;
     let mut state=LocalState {multi_viewer:cfg!(feature="product-session"),
         ..LocalState::default()};
@@ -909,7 +924,7 @@ fn exchange(
             #[cfg(feature="product-session")]
             routes.unregister(&request);
         }
-        #[cfg(feature="product-session")]
+        #[cfg(any(feature="product-session",target_os="macos"))]
         {
             if let Ok(id)=password_ok_rx.try_recv(){
                 if let Some(prompt)=state.prompt.as_ref(){
@@ -959,7 +974,7 @@ fn exchange(
                 return Err(fatal("routing freshness lost; local authorization retired"));
             }
         }
-        #[cfg(feature="product-session")]
+        #[cfg(any(feature="product-session",target_os="macos"))]
         {
             if let (Some(prompt),Some(trusted),Some(origin))=
                 (state.prompt.as_ref(),trusted,origin){
@@ -1117,7 +1132,7 @@ pub fn run(address: &str) -> std::result::Result<(), Box<dyn std::error::Error>>
     print_help();
     let input = input_worker();
     match exchange(&mut socket, &welcome.device_id, &stop, &input, None, None, None, None, None, None, None,
-    #[cfg(feature="product-session")] None) {
+    #[cfg(any(feature="product-session",target_os="macos"))] None) {
         Ok(()) => {
             println!("Consent pilot stopped.");
             Ok(())
@@ -1141,7 +1156,7 @@ pub fn run_ui(
     frames: Option<SyncSender<ProductScreenTile>>,
     input_events: Option<Arc<Mutex<Receiver<ProductInputEvent>>>>,
     file_events: Option<Arc<Mutex<Receiver<ProductFileWork>>>>,
-    #[cfg(feature="product-session")]
+    #[cfg(any(feature="product-session",target_os="macos"))]
     password_attempts: Option<Receiver<ProductPasswordAttempt>>,
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
     if !valid_id(expected_id) {
@@ -1178,7 +1193,7 @@ pub fn run_ui(
         frames.as_ref(),
         input_events.as_ref(),
         file_events.as_ref(),
-        #[cfg(feature="product-session")]
+        #[cfg(any(feature="product-session",target_os="macos"))]
         password_attempts.as_ref(),
     );
     control.stop();

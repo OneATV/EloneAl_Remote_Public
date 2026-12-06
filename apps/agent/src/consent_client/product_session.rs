@@ -83,7 +83,7 @@ fn media_worker(
                     monitor_id:frame.monitor_id,
                     screen_width:frame.screen_width,screen_height:frame.screen_height,
                     x:frame.x,y:frame.y,width:frame.width,height:frame.height,
-                    reset:frame.reset,webp:frame.webp,
+                    reset:frame.reset,jpeg:frame.codec==crate::identity::tls_desktop::TileCodec::Jpeg,webp:frame.webp,
                 };
                 // Unlike H.264 preview frames, a delta cannot be discarded:
                 // later tiles would leave permanent holes in the desktop.
@@ -435,6 +435,9 @@ fn input_worker(
                             privileged_keys.clear();
                             if let Some(queue)=privileged_input.as_ref(){queue.invalidate();}
                         },
+                        // Android-only command: on a Windows Host it must
+                        // never be translated into SendInput/keyboard input.
+                        12=>{},
                         _=>{
                             let selected=monitor.lock().map_err(|_|"Monitor state unavailable")?
                                 .clone();

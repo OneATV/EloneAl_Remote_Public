@@ -13,6 +13,8 @@ pub(crate) const KEY:u8=5;
 pub(crate) const RELEASE_ALL:u8=6;
 pub(crate) const MONITOR_SELECT:u8=9;
 pub(crate) const MONITOR_QUERY:u8=10;
+// Three Android system-navigation actions, not keyboard scan codes.
+const ANDROID_NAV:u8=12;
 const MONITOR_CATALOG:u8=11;
 const MAX_CATALOG:usize=16384;
 const CLIPBOARD_POLL:u8=7;
@@ -55,6 +57,9 @@ fn valid(c:&InputCommand)->bool{
         KEY=>c.monitor_id>0 && c.x==0 && c.y==0 && (1..=0x7f).contains(&c.code) &&
             c.flags<=3 && c.value==0,
         RELEASE_ALL=>c.x==0 && c.y==0 && c.code==0 && c.flags==0 && c.value==0,
+        ANDROID_NAV=>c.monitor_id==1 && c.screen_width==2 && c.screen_height==2 &&
+            c.x==0 && c.y==0 && (1..=3).contains(&c.code) &&
+            c.flags==0 && c.value==0,
         CLIPBOARD_POLL|CLIPBOARD_TEXT|MONITOR_QUERY|MONITOR_CATALOG=>
             c.monitor_id==0 && c.x==0 && c.y==0 && c.code==0 && c.flags==0 && c.value==0,
         MONITOR_SELECT=>c.monitor_id==0 && c.code>0 &&

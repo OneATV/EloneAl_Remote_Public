@@ -4,10 +4,15 @@
 //! changed metadata. No diagnostic trust fallback.
 
 use super::{hex, identity_path, random, tls_identity, tls_provisioning, Result};
-#[cfg(feature = "product-session")]
+#[cfg(any(all(windows, feature = "product-session"), target_os = "macos"))]
+#[path = "tls_desktop/product_tls.rs"]
 mod product_tls;
-#[cfg(feature = "product-session")]
+#[cfg(any(all(windows, feature = "product-session"), target_os = "macos"))]
 pub(crate) use product_tls::{ProductE2e,InputCommand,InputMessage};
+#[cfg(target_os = "macos")]
+pub(crate) use product_tls::TileFrame;
+#[cfg(any(all(windows,feature="product-session"),target_os="macos"))]
+pub(crate) use product_tls::TileCodec;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ring::digest::{Context, SHA256};
 use rustls::pki_types::CertificateDer;
@@ -583,7 +588,7 @@ pub fn prepare_registered(
     }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
